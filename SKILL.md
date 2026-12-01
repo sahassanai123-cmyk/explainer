@@ -1,0 +1,429 @@
+---
+name: explainer
+description: Make a short vertical Thai explainer video (dark motion-graphics style, ElevenLabs voice, synced kinetic captions and sound effects) from just a topic. Use for "/explainer <topic>", "ทำคลิปอธิบาย ...", or when the user asks to change the saved video defaults (font, length, voice, colours, ending).
+---
+
+# /explainer
+
+Turn a topic such as `/explainer วิธีล้างแคช Chrome` into a finished MP4. Ask nothing up front
+unless the topic is unclear, but always stop once for the user to review the script and pictures
+(step 4 below) before spending voice credits.
+
+Everything lives in this skill folder:
+
+- `profile.json`: the saved defaults ("memory"): length, font, colours, voice, tone, ending,
+  output folder. Read it first, every time.
+- `engine/`: the renderer. `make.py` is the only command you normally run.
+
+## Explainer Studio (studio/)
+
+The user can also work in a local app: `Explainer Studio.bat` on the Desktop runs
+`studio/server.py` (http://127.0.0.1:8790/). It shows script.txt's lines as editable cards, the
+real template as a live preview (free edge-tts voice until the real voice is made), a timeline,
+layout/name/fact checks, and a chat that runs Claude Code in the project folder with
+`studio/claude_prompt.md` as extra instructions. The app keeps `studio.json` in each project
+(`names`, `facts`, `claude_session`) and snapshots every change in `.history/` for undo. A scene may carry `tweaks` (parts the user moved or resized by hand: child-index path -> x, y, s), which the template applies; keep them unless the change makes them meaningless. Drafts go to `<name>-draft.mp4` (half size, preview voice). A video's own size goes in script.json `"format": {"width", "height"}` (default: profile.json's 1080x1920); the template lays scenes out on a canvas 1920 units tall and 1920*width/height wide, centred, and scales it to the video size. `python studio/snap.py <project> <scene numbers>` renders
+stills on the preview timing, free. When the user reviews in the studio, step 4's review happens
+there.
+
+## script.txt: the script the user edits
+
+Every project has two script files. `script.txt` is for the user: one block per scene with
+only the spoken line (`พูด:`) and the on-screen caption (`จอ:`), plus read-only `#` notes.
+`script.json` is what the engine reads (scenes, cues, layout). The user edits the txt, never
+the json.
+
+```
+== 3 ==   # art · ONBOARD · iGPU
+พูด: การ์ดจอออนบอร์ดฝังอยู่ในซีพียู ไม่มีแรมของตัวเอง ...
+จอ: [ยืมแรมเครื่อง]
+# คำที่ภาพรอ: ยืมแรม / ฝังอยู่ในซีพียู
+```
+
+The user can edit text, move whole blocks to reorder, delete blocks, or add one headed
+`== ใหม่ ==`. `== n ==` is the scene's number at the last sync.
+
+**Rule: always read `script.txt` first, then compare it with `script.json`.** Before touching
+a project's script, and whenever the user says they edited the script, run
+`python engine/script_txt.py <project>`. It decides the direction from hashes saved in the
+json (`_sync`):
+
+- txt changed: its `say`/`caption`/order go into the json (scene layouts kept), and it prints
+  what changed. Then fix what the text change broke: run `check.py`; when a cue (accentCue,
+  `[accent]`, step/key/highlight cues) is no longer in `say`, move it to the new wording
+  (cues are listed under `# คำที่ภาพรอ`); give every new block a `scene`; keep the scene-type
+  rules. Tell the user which visuals you adjusted.
+- json changed (your own edits): the txt is rewritten from it. So after writing or editing
+  `script.json`, run it (or `make.py`, which runs it first) so the txt never goes stale.
+- both changed: nothing is written, exit code 2 and a list of differences. Merge by hand:
+  the user's txt wording wins over your json text; then rerun with `--take txt` (or
+  `--take json` once the json holds everything).
+
+`script.txt` is written on the first run for older projects too.
+
+## Changing the defaults
+
+When the user asks to change a default ("ต่อไปทำ 60 วิ", "เปลี่ยนสี accent เป็นเขียว",
+"ใช้ฟอนต์ Prompt", "ใส่ชื่อช่อง @abc"), edit `profile.json` and confirm what changed. Those
+values then apply to every later video.
+
+- Font: any Google font on Fontsource with Thai glyphs works. Install it in `engine/` with
+  `npm i @fontsource/<font-id>` (for example `@fontsource/prompt`), then set `"font"` to its
+  family name.
+- Pronunciation: if the user says a word sounds wrong, fix its Thai spelling in
+  `say_glossary` (and in the current script), then regenerate the voice.
+- Voice: `tts.elevenlabs.voice_id`. On the free ElevenLabs plan, only premade voices and voices the
+  user made themselves (Voice Design) work through the API; Voice Library voices return
+  HTTP 402. If the measured speaking rate changes, update `tts.chars_per_sec`.
+- A one-off override for a single video goes in that video's `script.json` (`duration_sec`, or a
+  `tts` block) instead of the profile.
+
+## Making a video
+
+1. **Read `profile.json`.** Note `duration_sec`, `tone`, `ending`, `ending_note`, `output_dir`,
+   `tts.chars_per_sec`.
+2. **Get the facts right.** For how-to topics, check the current steps, menu names and shortcuts
+   (web search when unsure: UIs get renamed). Never invent numbers, benchmarks or results. A
+   counter scene must show a real, sourced value or a clearly labelled example (label like
+   `DEMO PC`).
+3. **Write the script** to `<output_dir>/<slug>/script.json` (`slug`: short ASCII folder name,
+   such as `chrome-clear-cache`). Format below. Size it to the target length:
+   about `(duration_sec - 1.5) * chars_per_sec` spoken characters in total (45 s ≈ 535 with Roger).
+   For 45 s that is **6–8 lines** of about 70–95 characters each, so every scene gets 5–7
+   seconds and the viewer can follow. Cut ideas rather than squeeze them: fewer, stronger points
+   beat a complete list.
+   Prepare every picture the scenes use too (repo captures, the user's images, and a still
+   sketch of each drawing), then run `python engine/script_txt.py <project>` and
+   `python engine/check.py <project>` (free; no voice yet) and fix every `ERROR`.
+4. **Stop for the user's review. Always, for every video, before any voice or render.**
+   - Send a notification when a notification tool is available (e.g. PushNotification):
+     "บทคลิป <slug> เสร็จแล้ว รอตรวจ".
+   - Send `script.txt` and every picture the scenes use (each `# ภาพ:` file, drawings as
+     rendered still sketches) with the file-sending tool when available; otherwise give their
+     full paths.
+   - Say, in Thai: the script is ready; open `<project>/script.txt` to check and edit the
+     lines (`พูด:` spoken, `จอ:` on screen; move, delete, or add `== ใหม่ ==` blocks); look at
+     the pictures and say which to change; reply "โอเค" when done. Mention the estimated length
+     and ElevenLabs credits from `check.py`.
+   - End the turn and wait. Do not run `make.py` until the user approves.
+   - When they reply: run `script_txt.py` first, apply their edits and picture changes, fix
+     cues. If they changed pictures or anything beyond small wording fixes, show the changed
+     parts again and wait for another OK.
+5. **Check**: `python engine/make.py <project> --preview`. It syncs `script.txt`, validates the script, makes the voice
+   (ElevenLabs, one request per line with the neighbouring lines as context; about one credit
+   per character, and only lines whose `say` changed are voiced again), then writes `build/preview.png`, one still per scene. Fix every `ERROR`; fix
+   warnings unless there is a reason not to. Look at the preview image: text must not
+   overlap or run off-screen, each scene must read clearly.
+6. **Length.** The preview prints the real length. If it misses the target by more than about
+   15%, add or trim lines in `say` and run the preview again. Each rerun with changed text spends
+   credits again, so get the length close on the first try.
+7. **Render**: `python engine/make.py <project>` (about 1 minute for 80 s: 6 browser pages capture in parallel and the GPU encodes with NVENC, falling back to x264 on the CPU without one; `--workers N` changes the page count). It prints JSON
+   with `frames_ok`, `lufs` and `peak_dbfs`; `frames_ok` must be true and loudness near the
+   profile target.
+8. **Report** the video path, its length, the script in brief, the credits used, and anything you
+   could not verify. Send the MP4 to the user if a file-sending tool is available.
+
+## script.json
+
+```json
+{
+  "name": "chrome-clear-cache",
+  "lines": [
+    {
+      "say": "เว็บโหลดช้า รูปไม่อัปเดตใช่มั้ย",
+      "caption": "เว็บ[ช้า]?",
+      "scene": { "type": "hero", "icon": "browser", "label": "CHROME · CACHE" }
+    },
+    {
+      "say": "กด คอนโทรล ชิฟต์ อีเอสซี เพื่อเปิด ทาสก์ แมเนเจอร์",
+      "caption": "เปิด [Task Manager]",
+      "accentCue": "ทาสก์ แมเนเจอร์",
+      "scene": { "type": "keys", "label": "SHORTCUT", "keys": [
+        { "key": "Ctrl", "cue": "คอนโทรล" }, { "key": "Shift", "cue": "ชิฟต์" }, { "key": "ESC", "cue": "อีเอสซี" }
+      ] }
+    }
+  ]
+}
+```
+
+Per line:
+
+- `say`: exactly what the voice reads. Thai, conversational, in the profile's `tone`.
+  **Thai script only** (`profile.say_thai_only`): write every English word, brand, UI name and
+  key as its Thai reading, so the voice pronounces it like a Thai speaker: `Task Manager` →
+  `ทาสก์ แมเนเจอร์`, `Ctrl Shift Delete` → `คอนโทรล ชิฟต์ ดีลีท`, `Chrome` → `โครม`. Use
+  `profile.say_glossary` for the spelling when the word is there, so it stays consistent across
+  videos; add new words you transliterate to the glossary. Loanwords Thai people already write
+  in Thai (แคช คุกกี้ แอป ไฟล์ เว็บ) stay as they are. Numbers may stay as digits.
+- `caption`: the big on-screen words, usually 2–10 characters and never more than 16. Not a
+  subtitle: pick the punchline of the line. On screen, English UI names stay in English as the
+  viewer sees them in the app (`เปิด [Task Manager]`). Put the one stressed word in `[brackets]`; it turns
+  accent-coloured, glows and lands with a "pop" exactly when it is spoken. At most one
+  `[accent]` per caption.
+  The part outside the brackets shows from the start of the line, alone, until the accent lands,
+  so it must read as a setup on its own (`121 → [303]`, `ดูความเร็ว[รวม]`), never a dangling
+  fragment like `ดู[...]` or `[...] เมก`. If no setup reads well, bracket the whole caption.
+- `accentCue`: the phrase in `say` the accent should land on, whenever the accent text is not
+  written the same way in `say`. Always needed for English accents, since `say` is Thai:
+  caption `เปิด [Task Manager]` → `"accentCue": "ทาสก์ แมเนเจอร์"`.
+- `scene`: the layout for this line (see below).
+
+Every cue (`accentCue`, `[accent]` text, `cue` fields, item texts) must appear **verbatim** in
+that line's `say`: that is how visuals sync to the voice. Labels, rows, steps and keys may show
+English, but then their `cue` must be the Thai reading from `say`. `check.py` enforces both
+rules: English letters in `say` are an error, and it suggests the glossary spelling.
+
+### Scenes
+
+All scenes share the dark style and the caption. Never use the same type twice in a row
+(except `hero`); spread at least five different types across a video.
+
+| type | use for | fields |
+|---|---|---|
+| `hero` | the hook, a single big idea, a warning | `icon`, `label` (small caps text) |
+| `cards` | a list of things with a value, e.g. apps ON/OFF | `label`, `rows: [{name, value, icon?}]` (`icon`: a line icon for the row's meaning from the icon list, else a dot), optional `toggle: {cue, to}` flips every value at the cue |
+| `checklist` | options to tick or leave | `label`, `items: [{text, cue?, check?}]`; ticks each item when its `cue` (default: `text`) is spoken; `check: false` leaves one unticked |
+| `steps` | a menu path or numbered steps | `label`, `steps: [{text, cue?}]`; each lights when spoken; English `text` needs a Thai `cue` |
+| `keys` | a keyboard shortcut | `label`, `keys: [{key, cue}]`; `cue` is the Thai reading in `say`, e.g. `{ "key": "Ctrl", "cue": "คอนโทรล" }` |
+| `counter` | a real number changing | `label`, `from`, `to`, `unit`, `cue` (rolls when spoken) |
+| `compare` | before/after, A vs B | `label`, `left: {title, value}`, `right: {title, value}`, `winner: "left"\|"right"`, `cue` |
+| `image` | a screenshot or picture: repo pages, README images, the user's own images | `src` (path inside the project, e.g. `assets/repo-top.png`), optional `label`, optional `focus`: one `{x, y, w, h, cue}` or a list of them (fractions 0–1 of the image); each zooms to its region and outlines it when its `cue` is spoken. Tall images scroll down slowly by themselves |
+| `video` | a GIF or video clip: README GIFs/videos (`assets/readme-media-N.gif`/`.mp4`), the user's own screen recordings | `src`, optional `start`/`end` (seconds in the source), `speed` (e.g. 2 = twice as fast), `delay` (seconds into the line before it starts), `loop` (default true; false holds the last frame), `label`, `focus` like `image`. Pick the segment so what is on screen matches what is said: look at the clip first (a 1-frame-per-second contact sheet) and line its moments up with the cue times |
+| `art` | a drawn illustration (after the user approved the sketch) | `svg` (path in the project, e.g. `art/card.svg`; viewBox 700x420, classes `l` white line, `t` thin line, `a` accent line, `af` accent fill, `m` muted line, `dash` for a dashed path that should flow), optional `label`, `width` (px, default 960), `highlights: [{id, cue, effect, origin?}]`: `pop` (bounce + glow), `show` (hidden until the cue), `spin` (rotates; give `origin: [x, y]` for wheels and fans, in the coordinates of the element's parent group (before that group's `transform`)), `flow` (show + the `.dash` path inside runs). Every stroke draws itself in at the start of the line. `title` also takes `svg` + `highlights` to put a drawing above the name |
+| `character` | the hook: a face or mascot that drops in with squash and stretch, then tilts its head | `src` (a transparent PNG, e.g. `assets/logo.png`), optional `size` (px, default 560), optional `collapse: {cue}`: a stack of code lines folds into one bright line on the cue ("50 lines → 1") |
+| `title` | the topic reveal right after the hook: the name huge, its picture, a gold star badge | `title` (the name as shown, e.g. `Ponytail`), optional `src` + `size` (picture above the name), optional `titleCue` (word in `say` where the name slams in), optional `label`, optional `stars: {value, cue}` (a gold SVG star bounces in with sparks and the count rolls up to `value`, shown as 176k). `caption` is optional here |
+| `grid` | counting units: goals, trophies, wins (sports stats) | `label`, `icon`: `ball`/`trophy`/`dot`, `cols` (default 10), `groups: [{label, count, color, cue}]` (one icon per unit, coloured by group, popping in on the group's cue; a legend with counts sits below), optional `total: true` (a big running count) |
+| `podium` | values side by side: trophies by age, a podium, a ranking | `label`, `icon` (`trophy`/`ball`/`goldball`/`boot`/`supercup`/`schale`/`pokal`; each bar may set its own `icon` and `iconSize`), `bars: [{label, h (0-1 height), count (icons dropped on top), cue, win}]`, optional `svg` (a character drawing) + `figureOn` (bar index) + `mood` for a figure standing on that bar |
+| `show` | a big moment, the hook of a sports or news clip: headline top-left over a full scene | `label` (small caps above), the line's `caption` is the headline (one `[accent]`, may be longer than 16 characters), `size`, `top`; usually with `bg`, `figure` and `confetti: true` (or a count); optional `flip: {from: "2001", to: "2026", cue, label, tag}` (a flip clock that rolls digit by digit on its cue) |
+| `cta` | the ending | `icon` (`bell` rings), optional `pill` text with `[accent]` and its `cue` |
+
+**Backdrops.** Any scene (not only `story`) takes `bg`: a full-frame drawing (viewBox `0 0 1080 1920`) behind it,
+such as a stadium, stage with spotlights, pitch, goal or gala. Keep the top third and the middle dark enough for the
+caption and the scene's content to read. Character drawings in `title`, `art` and `podium` scenes may be detailed
+and in colour (fills, gradients, shading), drawn with the same puppet conventions (`#mood-<name>` groups).
+
+**Trophies must be recognisable.** Each competition gets its own shape and colour (league plate, cup, golden boot,
+golden ball...); never one generic cup for everything. Add a new icon to `unitIcon` in `template.html` when a
+competition has none yet.
+
+**Award clips open on the award.** If the news is an award or a title, line 1 is a `show` hook of that moment (the
+winner from behind lifting it on a stage, confetti, headline), then the story of how they got there, and the clip
+ends by asking viewers whether it was deserved.
+
+**Channel tag.** A small brand tag sits in the top-left corner of every scene when there is a channel name:
+`profile.channel_name` for all videos, or `"channel_name"` in one video's `script.json` (wins over the profile).
+Football clips use `"channel_name": "BEHIND THE PITCH"`.
+
+**Player profiles in a World Cup year.** When a video introduces or reviews a player's season and that year had
+a FIFA World Cup (or the season ran into one), include their World Cup numbers: goals, standout matches, how far
+their team went, awards. Verify each one like any other fact.
+
+**Footballers and other people.** Generate players with `python engine/player.py <out.svg> '<json>'`
+(view `front` | `back` | `side`, skin, hair colour, hair `style`, kit colours, stripes, number, name; see the file's
+docstring). Every player must be clearly recognisable by skin tone, hair colour and hairstyle, without imitating a
+real face, and with no club or league logos. The main subject faces the viewer (`front`) or is shown in profile
+(`side`, a running pose) when the scene is about them alone. Anyone they are compared or ranked against is drawn
+from behind (`back`) with their name and number on the shirt; for a national team without a single player in the
+facts, put the country's name on the back instead. Place them with `podium` bars (`bars[i].svg`, `height`, `mood`,
+`figureCue`) or with `figure` on any scene: one `{svg, x, y (feet), height, mood, from: "left"|"right", cue}` or a list.
+
+**Illustrations.** When a scene needs a drawing (no repo image fits, e.g. explaining hardware),
+draw it as line-art SVG in the clip's style (white strokes, accent yellow for the part being
+talked about) and **show the user a still sketch of every drawing before animating or
+rendering**; build the real scene only after they approve. Text placed over lines or shapes
+must sit in a pill or box with a solid background and border, never bare on top of strokes.
+
+For any topic, the user may also give their own images; copy them into `<project>/assets/` and
+use `image` scenes.
+
+Icons: `laptop phone browser trash gear bell chat clock check warning lock wifi folder bolt search cpu ram doc gamepad film spark fan`.
+
+Rows, items and steps: at most 4 per scene, each text short (under ~22 characters).
+
+### Story shape (45 s)
+
+Every video, 6–8 lines in total:
+
+1. **Hook (line 1, the first 3 seconds): make them stop scrolling.** Not information: a
+   surprise, a tension or a character. Good shapes: a character doing something unexpected
+   ("ซีเนียร์คนนี้ไม่พูดสักคำ ลบโค้ดคุณเหลือบรรทัดเดียว"), a shocking before/after, a pain the
+   viewer feels right now as a question. Never open with a plain fact like a star count.
+   Use `character` when there is a face or mascot, otherwise `hero` or `compare`.
+2. **Topic reveal (line 2): name the thing, big.** `title` with the name, its picture and,
+   for repos, the star badge. The viewer must know exactly what the video is about by second 8.
+3. **The point (2–3 lines):** what it does and how, with the strongest real proof (a real
+   before/after, the README image that shows it). One idea per line.
+4. **Payoff (1 line):** `counter` or `compare` with a real number, or the extra tip.
+5. **Ending (1 line):** follow `ending_note`. For `follow`: `cta` with `icon: "bell"`, e.g. pill
+   `กด [ติดตาม] ไว้ ทิปหน้ามาอีก` with `cue` on the spoken word.
+
+## Story episodes (animated short films)
+
+For a story ("ทำหนังสั้น", "แอนิเมชันเป็นตอน"), every line is a `story` shot instead of an
+explainer scene. Example project: `Desktop/Explainer/zombie-kmutnb-ep1`.
+
+- **Cast and voices.** `script.json` gets a top-level `cast`: `{ "<id>": { "name": "เต้",
+  "elevenlabs": { "voice_id": "..." } } }`, plus one entry with `"narrator": true`. Each line has
+  `"who": "<id>"`; `tts.py` then voices every line separately in its speaker's voice (same credits
+  per character) and joins them with short pauses. Free plan: premade voices only.
+- **Shot fields.** `bg` (full-frame drawing, viewBox `0 0 1080 1920`, floor around y 1460-1520),
+  `cast: [{id, svg, x, y, scale, face: "left"|"right", mood, hidden, sway, z}]` (x, y = where the
+  feet stand), `actions: [{who?, do, cue | at, dur, ...}]`, optional `speaker` (whose mouth moves;
+  default the line's `who`) and `overlay: {title, tag, cue, top}` (episode title, "ติดตามตอนที่ 2").
+- **Actions.** Actor: `enter {from, x?, run}`, `exit {to, run}`, `move {x, run}`, `jump`, `shake`,
+  `mood {to}`, `turn {face}`, `show`, `hide`, `growl`. Shot: `camera {zoom, x, y}` (point to centre
+  on), `shakecam`, `flash {color}`, `sfx {kind}` (`whoosh pop click tick hit growl step drone`).
+  Every `cue` must be verbatim in `say`; `at` is seconds from the line start.
+- **Puppet drawings** (`art/<name>.svg`, feet at the bottom centre of the viewBox, drawn facing
+  right): `#mood-<name>` groups (one shown at a time; arms and eyes can live in them), `#mouth` and
+  `#mouth-open` (lip-sync while that actor speaks), `.eye` (blinks). **Characters are in colour**
+  (skin, hair, clothes); backgrounds stay line-art. Each character's palette sits on its root:
+  `<svg ... style="--skin:#f0c49a;--hair:#2b1d16;--top:#2f5d9e;--bottom:#2f333b;--shoe:#18191c">`,
+  used by the classes `skin hair top bottom shoe white ink inkf`, and for limbs a `limb` outline
+  path under the same path with `limb-top`, `limb-bottom` or `limb-skin`. Background classes:
+  `s` (filled, white outline), `l t a m d` lines, `wf af mf kf` fills, `flicker` for a failing
+  light, `glow`/`wglow`. Reuse the same character files in every episode so they stay
+  on-model.
+- **Captions** in story shots are subtitles: the full spoken sentence as the viewer should read
+  it (`มจพ.` on screen while `say` reads `มอจอพอ`), with one `[accent]`; no 16-character limit.
+- **Storyboard before the voice.** `python engine/make.py <project> --storyboard` renders the
+  contact sheet from estimated timings without spending credits. Send that `build/preview.png`
+  with `script.txt` at the review stop (step 4); it replaces separate sketches for story shots.
+- Length: 1-minute episodes, about 10-12 lines; end on a cliffhanger that sets up the next
+  episode.
+
+## Topics about a GitHub repository
+
+When the topic is a repo (a name like "repo ponytail", or a github.com link), the video must
+show the real thing:
+
+1. Find the exact repository. If the name is ambiguous (several repos share it), pick the
+   clearly most popular match only when it is obvious; otherwise ask the user for the link
+   before spending credits.
+2. Capture it: `node engine/capture.mjs <project> https://github.com/<owner>/<repo>`. It writes
+   screenshots to `<project>/assets/` and `assets/manifest.json` (description, stars, forks, and
+   each shot's kind and size): `repo-top` (name, star/fork buttons, file list), `repo-about`,
+   `repo-files`, `readme-top` (tall, scrolls), `readme-image-N` (real images from the README),
+   `readme-code` (first code block, often the install command), `readme-media-N.gif`/`.mp4`
+   (animated GIFs and videos from the README, with their duration; use them in `video` scenes,
+   they are usually the strongest proof that the tool works).
+3. Look at the screenshots before writing (read the PNGs). Use what they really show; facts in
+   `say` come from the README and the page, not guesses.
+4. Use `assets/logo.png` (kind `logo`, transparent) for the `character` hook and the `title`
+   reveal when the repo has a logo or mascot. Then use at least 2 `image` scenes: README images
+   whose alt text (in `manifest.json`) matches the point being made, and the code block for
+   "how to install". Use `focus` on the part being
+   talked about (the star count, the install command), with the region measured from the
+   screenshot. Mix the image scenes with the regular scenes; never two image scenes in a row.
+5. **Install on every platform the README supports, not just one.** Read the README's install
+   section (and INSTALL.md if it points there) and say which agents it works with, e.g.
+   "ติดตั้งได้ทั้งคล็อดโค้ด และโคเด็กซ์". Show each platform's command: one `steps` scene
+   with a row per platform, or an `image` of the install section with a `focus` per platform.
+   If there are many (Cursor, Gemini, Copilot…), name the two main ones and say the rest are
+   listed in the README. Never imply a repo is Claude Code only when it is not.
+6. Stars and numbers come from `manifest.json` (read on the day of capture; say "ตอนนี้"). Show
+   stars with the `title` scene's `stars` badge (a gold star, not an outline on a screenshot).
+7. Only screenshots of the repo page and images the user supplies go in the video. Never pull
+   images from other sites.
+
+## Documentary videos (real photos and clips)
+
+A second style: a story told with real web photos and short real clips instead of drawings,
+like Thai football story channels (inspiration only; never copy another channel's look, logo
+or edited footage). Use it when the user asks for a real-photo story, or a Studio message
+carries `[สไตล์ สารคดี]`. Design: `studio/DESIGN-2026-12-01-documentary-style.md`.
+
+**Fixed rules**
+- At most 180 s; aim for `profile.documentary.duration_sec` (150) unless the story is small.
+- Every project exports **both** 1080x1920 and 1920x1080 from one script and one voice.
+- Clips are always muted; no music. Voice and the usual sound effects only.
+- Subtitles (the spoken line) are always on in 9:16; `"subtitles_16x9": false` hides them in 16:9.
+  There is no big kinetic caption: on-screen words come from name tags, quotes, numbers, tables.
+- `@handle` pill burned into every frame, centred at the bottom: `"channel_handle"` in
+  script.json, else `profile.documentary.channel_handle`. Football: `"@BehindThePitch"`.
+- **Mostly moving pictures: about 70% of scenes are clips, 20% photos, 10% graphics** (number,
+  quote, table, chapter, around). Clips play full screen, never in a frame. `check.py` warns when
+  fewer than 60% of scenes are clips.
+- No sure photo for a moment? Use a clip of that player (or team) **from that period, in that
+  team's kit**: highlights of that season, a goal, a celebration, training. Only when neither a
+  sure photo nor a sure clip exists, leave the scene's `media` as `null` with
+  `"missing": "<what is needed, in Thai>"`; the Studio flags it for the user. Never fill the gap
+  with a drawing or a doubtful picture.
+
+**script.json**
+
+```json
+{
+  "name": "manutd-after-fergie", "style": "documentary", "channel_handle": "@BehindThePitch",
+  "formats": [{ "width": 1080, "height": 1920 }, { "width": 1920, "height": 1080 }],
+  "keep_words": ["แมนเชสเตอร์ ยูไนเต็ด"],
+  "lines": [
+    { "say": "...", "scene": { "type": "photo", "media": "media/moyes-2013.jpg", "label": "เดวิด มอยส์", "role": "ผู้จัดการทีม 2013–2014" } }
+  ]
+}
+```
+
+Scenes change with a paper tear (the old picture rips in two and pulls apart, with a
+ripping sound); `"transition": "fade"` in script.json uses a soft cross-fade instead.
+`say` follows the normal rules (Thai script only, glossary spellings). `keep_words`: names the
+subtitles must never split across rows (studio.json `names` and the glossary are kept already).
+Scene types (media paths are inside the project, under `media/`):
+
+| type | use for | fields |
+|---|---|---|
+| `photo` | one real photo in a white print border | `media`, optional `label` + `role` (yellow name tag), `focus: {x, y}` (0–1 point of the picture kept in the middle of the frame, e.g. the face; default upper third), `move: "out"` (zoom out instead of in), `cue` (tag lands on it) |
+| `clip` | most scenes: a short muted clip, full screen, darkened under the subtitles | `media` (mp4 from `media.py clip`), `start`/`end` (seconds in the file), `speed`, `focus`, `label` (tag top-left), `fit: "cover"` (see below) |
+| `full` | the opening hook, a big moment: full-bleed photo or clip | `media`, optional `label`, `focus` |
+| `person` | a person cut out of the background, with a name tag | `media` (the `-cut.png` from `media.py cutout`), `name` (≤24), `role` (≤32), `cue` |
+| `quote` | something someone said | `text` (Thai, ≤60), `en` (the original words), `by` (≤32), optional `media` (their photo, or a clip) |
+| `number` | one striking number | `value` ("30", counts up when whole), `label` (≤28), `sub`, optional `media` (photo or clip, dimmed behind), `cue` |
+| `around` | a subject and who/what surrounds it (clubs chasing a player) | `media` (centre, a cut-out works best), `items: [{media, label (≤16)}]` up to 6, `cue` |
+| `table` | standings, a short list of numbers | `title`, `columns`, `rows` (≤6, cells ≤16), `highlight` (row index), `cue` |
+| `chapter` | a chapter card between parts of the story | `label` ("บทที่ 2"), `title` |
+
+**Wide clips on a tall screen.** In 9:16, a 16:9 clip (or wide photo) in a `clip`/`full` scene that
+is a **wide shot** shows big across the middle (sides trimmed a little) with its top and bottom
+fading into a dark blurred copy, so a penalty keeps both the taker and the goal. A **close-up**
+fills the tall screen, cropped around the person. `media.py clip` decides which by itself
+(`media.py analyze <project>` redoes it for every file; results in `media/analysis.json`, with the
+person's position used as `focus`). Override per scene: `"fit": "cover"` (always fill) or
+`"fit": "wide"` (always the soft wide view). **Sharpness:** use clips of 1080p (at least 1280
+wide), cut-outs from photos at least ~700 px tall, framed photos at least ~600 px on the short
+side; `check.py` warns about anything smaller ("will look blurry").
+
+A cut every 3–6 seconds: about one line per picture; split long lines rather than hold one
+still for more than ~8 s. Mix at least four scene types.
+
+**Finding pictures: `python engine/media.py`** (all output JSON; candidates land in
+`<project>/media/cand/`, and `media/sources.json` records where every file came from)
+
+1. For each scene, get 3–6 candidates: `media.py commons <project> "<query>"` (Wikimedia
+   Commons, free licences), `media.py grab <project> <article URL>` (the main photos of a news
+   or Wikipedia page you found with web search), `media.py url <project> <image URL> --page <page>`.
+2. Look at them: `media.py sheet <project> media/cand/a.jpg media/cand/b.jpg ...` and **Read the
+   sheet**. Keep only pictures that certainly show the right person, team, match and year, with
+   no watermark and at least 480 px. Compare faces with a picture you trust when unsure.
+3. `media.py use <project> media/cand/<file> <scene#> [--as <name>]` moves it into `media/`.
+   Leave the other candidates in `media/cand/`: the user can swap to them in the Studio.
+4. People for `person` / `around`: `media.py cutout <project> media/<file>` (about 30 s each).
+5. Clips (most of the video): `media.py yt <project> "<query>"` (search, e.g. "Arda Güler
+   Fenerbahçe 2022-23 goals"), `media.py yt-sheet <project> <url>` (a timestamped storyboard;
+   Read it to pick the seconds), `media.py clip <project> <url> <start> <end>` (3–8 s, muted).
+   Check on the storyboard that the player is on screen, in the right kit and the right era
+   for what the line says. Only match, press-conference, training or official footage; never
+   other creators' edits or the user's reference videos.
+
+Then `python engine/script_txt.py <project>`, `python engine/check.py <project>` (it errors on
+missing pictures, unreadable files, files without a source, over-long text, over 180 s), and
+`python studio/snap.py <project> <scenes>` (both sizes) and Read every still: faces right, no
+text out of its box, nothing under the subtitles. `make.py` renders `<name>-1080x1920.mp4` and
+`<name>-1920x1080.mp4`; `make.py --preview` writes `build/preview-<size>.png`.
+
+## Troubleshooting
+
+- `ElevenLabs error 402 ... library voices`: free plan; switch to a premade/own voice.
+- `ELEVENLABS_API_KEY is not set`: the user sets it themselves as a Windows user variable; never
+  ask them to paste the key into chat.
+- `script.json lines changed since the voice was made`: run `make.py` (it regenerates the voice);
+  `render.mjs` alone does not.
+- Fonts render as a fallback: the Fontsource package for `profile.font` is not installed in `engine/`.

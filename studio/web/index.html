@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>Explainer Studio</title>
+<link rel="stylesheet" href="/engine/node_modules/@fontsource/kanit/400.css">
+<link rel="stylesheet" href="/engine/node_modules/@fontsource/kanit/500.css">
+<link rel="stylesheet" href="/engine/node_modules/@fontsource/kanit/600.css">
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<!-- icon set: 24px grid, 2px strokes -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-logo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="currentColor" stroke="none"/><path d="M10 9.2v5.6l4.6-2.8z" fill="#1b1c20" stroke="none"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></symbol>
+    <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5M5 13v5.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V13"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 8h4M3 12h4M3 16h4M17 8h4M17 12h4M17 16h4"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6h14M12 6v13M9 19h6"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 12h1.5M6.5 8v8M10 5v14M13.5 9v6M17 6.5v11M20.5 10.5v3"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.8v14.4a.8.8 0 0 0 1.2.7l11.6-7.2a.8.8 0 0 0 0-1.4L8.2 4.1a.8.8 0 0 0-1.2.7z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor"/><rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M18 5.5v13a.6.6 0 0 1-.9.5L8.8 12.5a.6.6 0 0 1 0-1L17.1 5a.6.6 0 0 1 .9.5z" fill="currentColor"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M18 5v14"/><path d="M6 5.5v13a.6.6 0 0 0 .9.5l8.3-6.5a.6.6 0 0 0 0-1L6.9 5a.6.6 0 0 0-.9.5z" fill="currentColor"/></symbol>
+    <symbol id="i-frame-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+    <symbol id="i-frame-fwd" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M8 12h8"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 12.5a7.5 7.5 0 0 1-11 6.6L4 20l1-4.4A7.5 7.5 0 1 1 20 12.5z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.6 4.4 2.9 17.8A1.6 1.6 0 0 0 4.3 20h15.4a1.6 1.6 0 0 0 1.4-2.2L13.4 4.4a1.6 1.6 0 0 0-2.8 0zM12 10v4M12 17h.01"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5zM20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M4.5 12 20 4.5l-4 15-4.5-6zM11.5 13.5 20 4.5"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20M8 10.5h5M10.5 8v5"/></symbol>
+    <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20M8 10.5h5"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 12h16M7.5 8.5 4 12l3.5 3.5M16.5 8.5 20 12l-3.5 3.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+    <symbol id="i-hero" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h10"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4"/><path d="M10.5 12.5 20 3M16 7l3 3M14 9l2 2"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20.5a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3.5 13.8 9a2 2 0 0 0 1.2 1.2l5.5 1.8-5.5 1.8a2 2 0 0 0-1.2 1.2L12 20.5 10.2 15A2 2 0 0 0 9 13.8L3.5 12 9 10.2A2 2 0 0 0 10.2 9z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4.5h4.5M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.3" fill="currentColor"/><circle cx="15" cy="6" r="1.3" fill="currentColor"/><circle cx="9" cy="12" r="1.3" fill="currentColor"/><circle cx="15" cy="12" r="1.3" fill="currentColor"/><circle cx="9" cy="18" r="1.3" fill="currentColor"/><circle cx="15" cy="18" r="1.3" fill="currentColor"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 11v6M14 11v6M6.5 7l1 12a1.5 1.5 0 0 0 1.5 1.4h6a1.5 1.5 0 0 0 1.5-1.4l1-12M9.5 7V4.5h5V7"/></symbol>
+    <symbol id="i-queue" viewBox="0 0 24 24"><path d="M4 6h11M4 12h11M4 18h7M18 15v6M15 18l3 3 3-3"/></symbol>
+    <symbol id="i-draft" viewBox="0 0 24 24"><path d="M14 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9z"/><path d="M14 4v5h5M9 13.5l2 2 4-4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 7.6-1.7"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 5.8A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.8 3.6M6.3 7.6A15.6 15.6 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.2-1M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+    <symbol id="i-group" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2" stroke-dasharray="3 2.5"/><rect x="7" y="7" width="5" height="5" rx="1"/><rect x="12" y="12" width="5" height="5" rx="1"/></symbol>
+    <symbol id="i-ungroup" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7.5 14h9"/></symbol>
+    <symbol id="i-pointer" viewBox="0 0 24 24"><path d="M5 3.5 18.5 13l-6 1.2L9 20z" fill="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-marquee" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="3 2.5"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4a1.5 1.5 0 0 1 3 0v7M14 11V5.5a1.5 1.5 0 0 1 3 0V13M17 9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.6-2.2L4.6 15.6a1.5 1.5 0 0 1 2.2-2L8 15"/></symbol>
+    <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></symbol>
+    <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6.5" cy="6.5" r="2.8"/><circle cx="6.5" cy="17.5" r="2.8"/><path d="M8.8 8.2 20 18M8.8 15.8 20 6"/></symbol>
+    <symbol id="i-safe" viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="2"/><rect x="7.5" y="5.5" width="9" height="11" rx="1" stroke-dasharray="2.2 2"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-popout" viewBox="0 0 24 24"><path d="M13 4h7v7M20 4l-9 9"/><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></symbol>
+    <symbol id="i-portrait" viewBox="0 0 24 24"><rect x="7" y="3.5" width="10" height="17" rx="1.5"/></symbol>
+    <symbol id="i-landscape" viewBox="0 0 24 24"><rect x="3.5" y="7" width="17" height="10" rx="1.5"/></symbol>
+  </defs>
+</svg>
+
+<header id="top">
+  <button id="homeBtn" class="brand" title="หน้าแรก"><svg class="ic logo"><use href="#i-logo"/></svg>Explainer Studio</button>
+  <div id="crumb" hidden><svg class="ic"><use href="#i-film"/></svg><span id="projectName"></span></div>
+  <div class="spacer"></div>
+  <div id="projectTools" class="tools" hidden>
+    <button id="undoBtn" class="icon" title="ย้อนกลับ (Ctrl+Z)"><svg class="ic"><use href="#i-undo"/></svg></button>
+    <button id="historyBtn" class="icon" title="ประวัติการแก้"><svg class="ic"><use href="#i-history"/></svg></button>
+    <span class="sep"></span>
+    <span id="voicePill" class="pill"></span>
+    <button id="voiceBtn"><svg class="ic"><use href="#i-mic"/></svg><span>พากย์เสียงจริง</span></button>
+    <button id="draftBtn" title="ส่งออกเร็ว ขนาดครึ่งหนึ่ง ใช้เสียงที่พรีวิวอยู่ ไม่ใช้เครดิต"><svg class="ic"><use href="#i-draft"/></svg>ร่าง</button>
+    <a id="draftLink" class="ghost btnLink" target="_blank" hidden>ดูร่าง</a>
+    <button id="renderBtn" class="primary"><svg class="ic"><use href="#i-export"/></svg>ส่งออก MP4</button>
+    <a id="mp4Link" class="ghost btnLink" target="_blank" hidden><svg class="ic"><use href="#i-film"/></svg><span>ดูวิดีโอ</span></a><a id="mp4Link2" class="ghost btnLink" target="_blank" hidden><svg class="ic"><use href="#i-film"/></svg><span>ดูวิดีโอ</span></a><input id="mediaFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" hidden>
+  </div>
+  <button id="queueBtn" class="icon" title="คิวส่งออก"><svg class="ic"><use href="#i-queue"/></svg><span id="queueCount" class="badge warn" hidden></span></button>
+  <button id="settingsBtn" class="icon" title="ตั้งค่าบัญชีและคีย์"><svg class="ic"><use href="#i-gear"/></svg></button>
+</header>
+<div id="status" hidden><span id="statusText"></span><button id="statusStop" hidden><svg class="ic"><use href="#i-stop"/></svg>หยุด</button><button id="statusClose" class="icon sm" title="ปิด"><svg class="ic"><use href="#i-x"/></svg></button></div>
+
+<dialog id="start">
+  <div class="startHead"><svg class="ic logo"><use href="#i-logo"/></svg><b>Explainer Studio</b>
+    <button id="startClose" class="icon sm" title="ปิด (Esc)" hidden><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div class="startBody">
+    <div class="newClip">
+      <h2>โปรเจคใหม่</h2>
+      <p class="muted">เลือกขนาด แล้วพิมพ์หัวข้อ Claude จะหาข้อมูล เขียนบท และออกแบบฉากให้ ยังไม่ใช้เครดิตเสียง</p>
+      <div id="presetRow"></div>
+      <button id="newBtn" class="primary"><svg class="ic"><use href="#i-plus"/></svg>สร้างโปรเจคใหม่ <kbd>Alt+N</kbd></button>
+      <div class="row"><button id="createStop" hidden><svg class="ic"><use href="#i-stop"/></svg>หยุดสร้าง</button></div>
+      <div id="createLog" hidden></div>
+    </div>
+    <div class="openClip">
+      <div class="openHead"><h2>เปิดโปรเจค</h2><input id="projSearch" placeholder="ค้นหาชื่อโปรเจค" autocomplete="off"></div>
+      <div id="projectGrid"></div>
+    </div>
+  </div>
+</dialog>
+
+<main id="workspace">
+  <section id="mid" class="panel">
+    <div class="panelHead"><span>พรีวิว <span id="lenInfo" class="muted"></span></span><span class="headRight"><span id="sceneName" class="muted"></span><span id="fmtSwitch" class="fmtSwitch" hidden></span><button id="zoomView" class="ghost sm" title="พอดีจอ (Ctrl+0) · 100% (Ctrl+Alt+0)">พอดี</button><button id="keysBtn" class="icon sm" title="คีย์ลัด (?)"><svg class="ic"><use href="#i-keyboard"/></svg></button></span></div>
+    <div id="partsBar" hidden></div>
+    <div class="viewRow">
+    <div id="toolBar">
+      <button data-tool="move" class="on" title="เลือก / ย้าย (V)"><svg class="ic"><use href="#i-pointer"/></svg></button>
+      <button data-tool="marquee" title="ลากคลุม (M)"><svg class="ic"><use href="#i-marquee"/></svg></button>
+      <button data-tool="text" title="แก้ข้อความ (T)"><svg class="ic"><use href="#i-text"/></svg></button>
+      <button data-tool="hand" title="มือ เลื่อนดู (H)"><svg class="ic"><use href="#i-hand"/></svg></button>
+      <button data-tool="zoom" title="ซูม คลิกขยาย Alt+คลิกย่อ (Z)"><svg class="ic"><use href="#i-zoom"/></svg></button>
+      <span class="tsep"></span>
+      <button data-act="split" title="ตัดประโยคตรงหัวอ่าน (S)"><svg class="ic"><use href="#i-scissors"/></svg></button>
+      <span class="tsep"></span>
+      <button data-act="safe" title="เส้นพื้นที่ปลอดภัย ไม่โดนปุ่มของแอปทับ (G)"><svg class="ic"><use href="#i-safe"/></svg></button>
+      <button data-act="grid" title="เส้นแบ่งสามส่วน (Shift+G)"><svg class="ic"><use href="#i-grid"/></svg></button>
+      <span class="tsep"></span>
+      <button data-act="fit" title="พอดีจอ (Ctrl+0)"><svg class="ic"><use href="#i-fit"/></svg></button>
+      <button data-act="full" title="เต็มจอ (F) · Esc ออก"><svg class="ic"><use href="#i-full"/></svg></button>
+      <button data-act="popout" title="แยกพรีวิวไปอีกหน้าต่าง ลากไปจออื่นได้ (P)"><svg class="ic"><use href="#i-popout"/></svg></button>
+    </div>
+    <div id="stageWrap">
+      <div id="stage">
+        <iframe id="frame" title="พรีวิว"></iframe>
+        <div id="guides"></div>
+        <div id="marks"></div>
+        <div id="pickLayer" title="หยุดเล่นแล้วคลิกชิ้นในภาพ เพื่อบอก Claude ว่าหมายถึงตรงนี้"></div>
+        <div id="loading" hidden><span class="spinner"></span>กำลังอัปเดตพรีวิว</div>
+      </div>
+    </div>
+    </div>
+    <div id="transport">
+      <div class="tc"><span id="tcNow">00:00:00</span><span class="muted"> / <span id="tcTotal">00:00:00</span></span></div>
+      <div class="buttons">
+        <button id="prevBtn" class="icon" title="ฉากก่อน"><svg class="ic"><use href="#i-prev"/></svg></button>
+        <button id="backBtn" class="icon" title="ถอย 1 เฟรม (←)"><svg class="ic"><use href="#i-frame-back"/></svg></button>
+        <button id="playBtn" class="icon play" title="เล่น / หยุด (Space)"><svg class="ic"><use href="#i-play"/></svg></button>
+        <button id="fwdBtn" class="icon" title="เดินหน้า 1 เฟรม (→)"><svg class="ic"><use href="#i-frame-fwd"/></svg></button>
+        <button id="nextBtn" class="icon" title="ฉากถัดไป"><svg class="ic"><use href="#i-next"/></svg></button>
+      </div>
+      <div class="right">
+        <button id="muteBtn" class="icon" title="ปิด/เปิดเสียง"><svg class="ic"><use href="#i-volume"/></svg></button>
+        <button id="scanBtn" class="ghost" title="ไล่ดูทุกฉาก หาตัวหนังสือล้นหรือตกบรรทัด"><svg class="ic"><use href="#i-scan"/></svg>ตรวจภาพ</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="right" class="panel">
+    <nav id="tabs">
+      <button data-tab="chat" class="on" title="แชทกับ Claude"><svg class="ic"><use href="#i-chat"/></svg>แชท</button>
+      <button data-tab="issues" title="สิ่งที่ควรแก้"><svg class="ic"><use href="#i-alert"/></svg>ตรวจงาน<span id="issueCount" class="badge" hidden></span></button>
+      <button data-tab="facts" title="แหล่งที่มาและชื่อเฉพาะ"><svg class="ic"><use href="#i-book"/></svg>ข้อมูล</button>
+    </nav>
+    <div id="tab-chat" class="tab on">
+      <div id="loginNote" hidden></div>
+      <div id="msgs"><div class="empty">สั่งแก้ได้ เช่น "ฉากนี้ขยายสกอร์ให้ใหญ่ขึ้น" หรือหยุดพรีวิวแล้วคลิกชิ้นในภาพก่อนพิมพ์</div></div>
+      <div id="composer">
+        <div id="pickChip" hidden></div>
+        <div id="sceneChip"></div>
+        <form id="chatForm">
+          <textarea id="chatInput" rows="3" placeholder="พิมพ์สั่งแก้… (Enter ส่ง, Shift+Enter ขึ้นบรรทัด)"></textarea>
+          <button id="sendBtn" class="primary icon" title="ส่ง"><svg class="ic"><use href="#i-send"/></svg></button>
+        </form>
+      </div>
+    </div>
+    <div id="tab-issues" class="tab"><div id="issues"></div></div>
+    <div id="tab-facts" class="tab">
+      <h4>ข้อเท็จจริงในคลิป</h4>
+      <div id="facts"></div>
+      <h4>ชื่อเฉพาะที่สะกดถูก <span class="muted">บรรทัดละชื่อ</span></h4>
+      <textarea id="namesBox" rows="6"></textarea>
+      <button id="namesSave"><svg class="ic"><use href="#i-check"/></svg>บันทึกชื่อ</button>
+    </div>
+  </section>
+
+  <section id="timeline" class="panel">
+    <div class="panelHead tlHead">
+      <span>ไทม์ไลน์</span>
+      <div class="zoom">
+        <button id="zoomOut" class="icon sm" title="ย่อ"><svg class="ic"><use href="#i-zoom-out"/></svg></button>
+        <input id="zoomRange" type="range" min="0" max="100" value="0" title="ซูมไทม์ไลน์ (Ctrl + ล้อเมาส์)">
+        <button id="zoomIn" class="icon sm" title="ขยาย"><svg class="ic"><use href="#i-zoom-in"/></svg></button>
+        <button id="zoomFit" class="icon sm" title="พอดีหน้าจอ"><svg class="ic"><use href="#i-fit"/></svg></button>
+      </div>
+    </div>
+    <div id="tlBody">
+      <div id="tlHeads">
+        <div class="rulerPad"></div>
+        <div class="th v"><svg class="ic"><use href="#i-film"/></svg>ฉาก</div>
+        <div class="th s" title="คำที่เสียงพากย์อ่าน ดับเบิลคลิกเพื่อแก้"><svg class="ic"><use href="#i-chat"/></svg>ซับ</div>
+        <div class="th t" title="คำบนจอ ดับเบิลคลิกเพื่อแก้"><svg class="ic"><use href="#i-text"/></svg>จอ</div>
+        <div class="th a"><svg class="ic"><use href="#i-wave"/></svg>เสียง</div>
+      </div>
+      <div id="tlScroll">
+        <div id="tlInner">
+          <div id="ruler"></div>
+          <div id="trkScenes" class="lane v"></div>
+          <div id="trkSubs" class="lane s"></div>
+          <div id="trkCaps" class="lane t"></div>
+          <div id="trkVoice" class="lane a"><canvas id="waveCanvas"></canvas></div>
+          <div id="playhead"><span class="cap"></span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog id="dialog"><form method="dialog" id="dialogForm">
+  <h3 id="dialogTitle"></h3>
+  <div id="dialogBody"></div>
+  <div id="dialogActions"></div>
+</form></dialog>
+
+<audio id="audio" preload="auto"></audio>
+<script src="/web/app.js"></script>
+</body>
+</html>

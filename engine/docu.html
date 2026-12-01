@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>Documentary Template</title>
+<style>
+  /* colours and font come from profile.json, injected before build() */
+  :root {
+    --bg: #0c0e11; --surface: #15181d; --line: #2b3038;
+    --text: #f3f4f6; --muted: #7d8794; --accent: #ffd23f;
+    --paper: #f3f1ea; --font: Kanit;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: var(--fw, 1080px); height: var(--fh, 1920px); overflow: hidden; background: var(--bg); }
+  body { font-family: var(--font), sans-serif; color: var(--text); }
+
+  /* scenes are laid out on a canvas 1920 units tall whose width follows the video's shape
+     (1080 for 9:16, 3413 for 16:9), then scaled to the video's real size, as in template.html */
+  #stage { position: absolute; left: 0; top: 0; width: var(--dw, 1080px); height: 1920px; overflow: hidden;
+    transform: scale(var(--k, 1)); transform-origin: 0 0;
+    background: radial-gradient(circle at 2px 2px, rgba(255,255,255,0.07) 2.6px, transparent 0) 0 0 / calc(64px * var(--u)) calc(64px * var(--u)),
+      radial-gradient(ellipse at 30% 20%, color-mix(in srgb, var(--surface) 80%, var(--bg)), transparent 70%), var(--bg); }
+  #camera { position: absolute; inset: 0; transform-origin: 50% 45%; }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+
+  /* subtitles: one page at a time, each row kept whole (rows are broken between words in JS) */
+  #subs { position: absolute; left: 0; right: 0; z-index: 30; }
+  .subpage { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; opacity: 0; font-weight: 700; }
+  .subpage > div { white-space: nowrap; -webkit-text-stroke: calc(8px * var(--u)) #000; paint-order: stroke fill;
+    text-shadow: 0 calc(6px * var(--u)) calc(18px * var(--u)) #000; }
+
+  /* the @handle burned into every frame: hard to crop away from the centre */
+  #channel-pill { position: absolute; left: 50%; transform: translateX(-50%); z-index: 31; white-space: nowrap;
+    background: rgba(13,15,18,0.8); color: rgba(243,241,234,0.85); border: 1px solid rgba(255,255,255,0.14);
+    letter-spacing: 0.03em; font-weight: 400; }
+
+  .chapter { position: absolute; left: 0; right: 0; text-align: center; }
+  .chapter .no { color: var(--accent); font-weight: 700; }
+  .chapter .title { font-weight: 900; line-height: 1.15; }
+  .chapter .rule { height: calc(6px * var(--u)); background: var(--accent); margin: 0 auto; }
+
+  /* real photos and clips in a white print border, slightly turned */
+  .media { position: absolute; background: #fff; box-shadow: 0 calc(30px * var(--u)) calc(60px * var(--u)) rgba(0,0,0,0.65); overflow: hidden; }
+  .media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .media.full { background: none; box-shadow: none; }
+  .media.dim img { filter: grayscale(0.5) blur(2px); }
+  /* a wide clip on a tall screen: whole frame across the width, a blurred copy behind */
+  .media img.blur { position: absolute; inset: -6%; width: 112%; height: 112%; filter: blur(calc(40px * var(--u))) brightness(0.35) saturate(1.1); }
+  .media img.fit { position: absolute; left: 0; width: 100%;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 78%, transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 78%, transparent 100%); }
+  .shade { position: absolute; left: 0; right: 0; bottom: 0; height: 45%; background: linear-gradient(to bottom, rgba(12,14,17,0), rgba(12,14,17,0.9)); }
+  /* yellow name tag: the name, and a smaller role under it */
+  .tag { position: absolute; background: var(--accent); color: #111; font-weight: 700; white-space: nowrap; line-height: 1.2;
+    box-shadow: 0 calc(10px * var(--u)) calc(24px * var(--u)) rgba(0,0,0,0.5); }
+  .tag small { display: block; font-weight: 400; font-size: 0.55em; }
+  /* a scene still waiting for a picture the user must supply */
+  .missing { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    border: calc(6px * var(--u)) dashed var(--accent); background: rgba(255,210,63,0.06); color: var(--accent); font-weight: 700; }
+  .missing svg { stroke: var(--accent); fill: none; }
+
+  /* a cut-out person (transparent PNG) standing in the scene */
+  .cut { position: absolute; }
+  .cut img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%;
+    filter: drop-shadow(0 calc(20px * var(--u)) calc(40px * var(--u)) rgba(0,0,0,0.6)); }
+  .quote { position: absolute; background: var(--paper); color: #111; font-weight: 700; line-height: 1.3;
+    box-shadow: 0 calc(20px * var(--u)) calc(50px * var(--u)) rgba(0,0,0,0.6); }
+  .quote .row { white-space: nowrap; }
+  .quote .en { font-weight: 400; color: #555; font-size: 0.5em; margin-top: 0.3em; white-space: nowrap; }
+  .quote .mark { position: absolute; color: var(--accent); font-weight: 900; line-height: 1; }
+  .number { position: absolute; display: flex; align-items: center; }
+  /* line-height normal: the box spans the glyphs' full height, so nothing pokes out of it */
+  .number .value { color: var(--accent); font-weight: 900; line-height: normal; text-shadow: 0 calc(12px * var(--u)) calc(40px * var(--u)) rgba(0,0,0,0.8); white-space: nowrap; }
+  .number .label { font-weight: 700; line-height: 1.15; white-space: nowrap; }
+  .number .sub { font-weight: 400; color: var(--muted); white-space: nowrap; }
+  .item { position: absolute; display: flex; flex-direction: column; align-items: center; }
+  .item .pic { background: #fff; box-shadow: 0 calc(14px * var(--u)) calc(30px * var(--u)) rgba(0,0,0,0.6); }
+  .item .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .around-label { font-weight: 700; white-space: nowrap; margin-top: 0.3em; text-shadow: 0 2px 10px #000; }
+  .table { position: absolute; font-weight: 700; }
+  .table .title { color: var(--accent); }
+  .table .row { display: flex; align-items: center; background: rgba(255,255,255,0.06); white-space: nowrap; }
+  .table .row.head { background: none; color: var(--muted); font-weight: 400; }
+  .table .row.hl { background: var(--accent); color: #111; }
+  .table .cell { overflow: hidden; }
+  .table .cell:first-child { flex: 1; }
+
+  /* paper tear between scenes: the old scene, frozen, ripped into two halves with a white
+     paper edge that pull apart over the new one */
+  #tears { position: absolute; inset: 0; transform-origin: 50% 45%; z-index: 5; pointer-events: none; }
+  .tear { position: absolute; inset: 0; opacity: 0; filter: drop-shadow(0 calc(14px * var(--u)) calc(26px * var(--u)) rgba(0,0,0,0.7)); }
+  .tear .rim { position: absolute; inset: 0; background: var(--paper); }
+  .tear .shot { position: absolute; inset: 0; opacity: 1 !important; }
+
+  #grain { position: absolute; inset: -200px; pointer-events: none; opacity: 0.07; mix-blend-mode: overlay; z-index: 40;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='300' height='300' filter='url(%23n)'/></svg>"); }
+</style>
+</head>
+<body>
+<div id="stage"><div id="camera"></div><div id="tears"></div><div id="subs"></div><div id="grain"></div></div>
+<script src="node_modules/gsap/dist/gsap.min.js"></script>
+<script>
+const PROFILE = window.PROFILE || {};
+// video size; DW is the layout width of the 1920-tall canvas
+const FMT = PROFILE.format || { width: 1080, height: 1920 };
+const DW = Math.round(1920 * FMT.width / FMT.height);
+const K = FMT.height / 1920;           // canvas units -> output pixels
+const V = FMT.height > FMT.width;      // portrait (9:16)
+const px = v => v / K;                 // output pixels -> canvas units (layouts are written in output pixels)
+const root = document.documentElement.style;
+root.setProperty("--fw", FMT.width + "px");
+root.setProperty("--fh", FMT.height + "px");
+root.setProperty("--dw", DW + "px");
+root.setProperty("--k", String(K));
+root.setProperty("--u", String(1 / K));
+const FPS = (PROFILE.format && PROFILE.format.fps) || 30, F = 1 / FPS;
+const EASE_IN = "expo.out";
+const ENTER = 12 * F, FADE = 6 * F;
+
+const tl = gsap.timeline({ paused: true });
+const renderers = [];   // per-frame work after each seek (video frames)
+const PENDING = [];
+
+function el(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html != null) e.innerHTML = html;
+  return e;
+}
+
+// Time the nth occurrence of text is spoken in this line; falls back to a beat into the line.
+function cue(line, text, nth = 0) {
+  let idx = -1;
+  for (let k = 0; k <= nth; k++) {
+    idx = text ? line.say.indexOf(text, idx + 1) : -1;
+    if (idx < 0) break;
+  }
+  return idx >= 0 ? line.charT[idx] : line.start + 0.3;
+}
+
+const SFX = [];
+function sfx(kind, t, gain = 1) { SFX.push({ kind, t: Math.max(0, t), gain }); }
+
+// ---- subtitles --------------------------------------------------------------------------
+// Thai has no spaces between words, so rows break at the spaces between phrases first; a phrase
+// too long for one row breaks at Intl.Segmenter word boundaries, never inside a keep word
+// (names and glossary readings, which the segmenter splits: "แมนเชส|เตอร์").
+const SEG = new Intl.Segmenter("th", { granularity: "word" });
+const MEASURE = document.createElement("canvas").getContext("2d");
+let KEEP = [];
+function wordPieces(phrase) {
+  const spans = [];
+  for (const w of KEEP) for (let i = phrase.indexOf(w); i >= 0; i = phrase.indexOf(w, i + 1))
+    if (!spans.some(([a, b]) => i < b && i + w.length > a)) spans.push([i, i + w.length]);
+  const pieces = [];
+  for (const { segment, index } of SEG.segment(phrase)) {
+    const inKeep = spans.find(([a, b]) => index > a && index < b);
+    if (inKeep && pieces.length) pieces[pieces.length - 1].text += segment;
+    else pieces.push({ text: segment, at: index });
+  }
+  return pieces;
+}
+// Rows of text no wider than maxW (canvas units) in the given CSS font, broken as described above.
+function wrapRows(text, maxW, font) {
+  MEASURE.font = font;
+  const width = s => MEASURE.measureText(s).width;
+  // units to fill rows with: whole phrases (text between spaces), or the pieces of an overlong one
+  const units = [];
+  for (const m of text.matchAll(/\S+/g)) {
+    if (width(m[0]) <= maxW) units.push({ text: m[0], at: m.index, space: true });
+    else wordPieces(m[0]).forEach((p, k) => units.push({ text: p.text, at: m.index + p.at, space: k === 0 }));
+  }
+  const rows = [];
+  let cur = null;
+  for (const u of units) {
+    const next = cur ? cur.text + (u.space ? " " : "") + u.text : u.text;
+    if (cur && width(next) > maxW) { rows.push(cur); cur = { text: u.text, at: u.at }; }
+    else cur = cur ? { text: next, at: cur.at } : { text: u.text, at: u.at };
+  }
+  if (cur) rows.push(cur);
+  return rows;
+}
+const fontOf = (weight, size) => `${weight} ${size}px ${getComputedStyle(document.body).fontFamily}`;
+
+function subtitlePages(line, maxW, maxRows, fontPx) {
+  const text = line.sub || line.say;
+  const rows = wrapRows(text, maxW, fontOf(700, fontPx));
+  // timing: a page appears when its first character is spoken; a "sub" text differs from the
+  // spoken one, so its positions map onto the voice proportionally
+  const timeAt = i => {
+    const j = line.sub ? Math.round(i * line.say.length / line.sub.length) : i;
+    return line.charT[Math.min(line.charT.length - 1, Math.max(0, j))];
+  };
+  const pages = [];
+  for (let k = 0; k < rows.length; k += maxRows) {
+    const group = rows.slice(k, k + maxRows);
+    pages.push({ lines: group.map(r => r.text), start: k ? timeAt(group[0].at) : line.start });
+  }
+  pages.forEach((p, k) => { p.end = k + 1 < pages.length ? pages[k + 1].start : line.end; });
+  return pages;
+}
+
+window.SUB_PAGES = [];
+function subtitles(data) {
+  const show = V || data.subtitles_16x9 !== false;
+  const band = V ? { bottom: 300, size: 60, width: 960, rows: 2 } : { bottom: 78, size: 50, width: 1600, rows: 1 };
+  const host = document.getElementById("subs");
+  host.style.bottom = px(band.bottom) + "px";
+  data.lines.forEach((line, i) => {
+    const pages = subtitlePages(line, px(band.width), band.rows, px(band.size));
+    window.SUB_PAGES[i] = pages;
+    if (!show) return;
+    for (const p of pages) {
+      const d = el("div", "subpage");
+      d.style.fontSize = px(band.size) + "px";
+      d.style.lineHeight = "1.35";
+      for (const r of p.lines) d.appendChild(el("div", "", "")).textContent = r;
+      host.appendChild(d);
+      tl.set(d, { opacity: 1 }, p.start);
+      tl.set(d, { opacity: 0 }, p.end);
+    }
+  });
+}
+
+function channelPill(data) {
+  const handle = data.channel_handle;
+  if (!handle) return;
+  const pill = el("div", "");
+  pill.id = "channel-pill";
+  pill.textContent = handle;
+  Object.assign(pill.style, V
+    ? { bottom: px(200) + "px", fontSize: px(30) + "px", padding: `${px(6)}px ${px(22)}px ${px(8)}px` }
+    : { bottom: px(14) + "px", fontSize: px(24) + "px", padding: `${px(5)}px ${px(20)}px ${px(7)}px` });
+  document.getElementById("stage").appendChild(pill);
+}
+
+// ---- media ------------------------------------------------------------------------------
+// Video clips play pre-extracted frames (prepare.mjs), so every rendered frame is exact.
+function frameUrl(fr, i) { return fr.base + String(i + 1).padStart(5, "0") + ".jpg"; }
+function playFrames(imgs, line, s) {
+  const fr = s.frames, delay = s.delay || 0;
+  imgs = [].concat(imgs);
+  let shown = 0;
+  renderers.push(() => {
+    const t = tl.time();
+    if (t < line.start - 0.5 || t > line.end + 0.5) return;
+    let i = Math.max(0, Math.floor((t - line.start - delay) * FPS));
+    i = s.loop === false ? Math.min(i, fr.count - 1) : i % fr.count;
+    if (i === shown) return;
+    shown = i;
+    for (const img of imgs) {
+      img.src = frameUrl(fr, i);
+      PENDING.push(img.decode().catch(() => {}));
+    }
+  });
+}
+
+// media that failed to load (deleted, corrupt, a video without frames) shows the missing slot
+const MEDIA_BAD = {}, MEDIA_SIZE = {};
+function loadMedia(data) {
+  const all = [];
+  const walk = o => {
+    if (Array.isArray(o)) return o.forEach(walk);
+    if (!o || typeof o !== "object") return;
+    if (o.mediaUrl) all.push(o);
+    Object.values(o).forEach(walk);
+  };
+  data.lines.forEach(l => walk(l.scene));
+  return Promise.all(all.map(o => new Promise(res => {
+    if (o.frames) return res();
+    if (/\.(mp4|webm|mov|mkv|gif)$/i.test(o.media)) { MEDIA_BAD[o.mediaUrl] = true; return res(); }
+    const im = new Image();
+    im.onload = () => { MEDIA_SIZE[o.mediaUrl] = { w: im.naturalWidth, h: im.naturalHeight }; res(); };
+    im.onerror = () => { MEDIA_BAD[o.mediaUrl] = true; console.warn("media failed to load: " + o.media); res(); };
+    im.src = o.mediaUrl;
+  })));
+}
+const hasMedia = s => s && s.mediaUrl && !MEDIA_BAD[s.mediaUrl];
+
+function place(node, box) {
+  Object.assign(node.style, { left: px(box.x) + "px", top: px(box.y) + "px", width: px(box.w) + "px", height: px(box.h) + "px" });
+  return node;
+}
+
+// a white-bordered photo or clip in box (output pixels), turned rot degrees, pushing in slowly
+function mediaFrame(scene, line, s, box, rot = 0, opts = {}) {
+  if (!hasMedia(s)) return missingSlot(scene, line, box, s.missing || `ไฟล์ภาพใช้ไม่ได้: ${s.media || "ไม่มีไฟล์"}`, rot);
+  const f = place(el("div", "media" + (opts.full ? " full" : "")), box);
+  if (!opts.full) f.style.padding = px(12) + "px";
+  const img = el("img");
+  img.src = s.frames ? frameUrl(s.frames, 0) : s.mediaUrl;
+  // focus: the point of the picture (0-1) to keep in the middle of the frame, as far as the
+  // picture can move; object-position is where the crop window sits, so convert
+  const fo = s.focus || { x: 0.5, y: 0.3 };
+  const nat = s.frames ? { w: s.frames.w, h: s.frames.h } : MEDIA_SIZE[s.mediaUrl];
+  const pad = opts.full ? 0 : 12;
+  const bw = box.w - 2 * pad, bh = box.h - 2 * pad;
+  const pos = (f, n, b) => { const over = n - b; return over > 0.5 ? Math.min(100, Math.max(0, (f * n - b / 2) / over * 100)) : 50; };
+  const k = nat ? Math.max(bw / nat.w, bh / nat.h) : 1;
+  img.style.objectPosition = nat ? `${pos(fo.x, nat.w * k, bw).toFixed(1)}% ${pos(fo.y, nat.h * k, bh).toFixed(1)}%` : "50% 30%";
+  img.style.transformOrigin = `${fo.x * 100}% ${fo.y * 100}%`;
+  // a wide shot on a tall screen: cropping it to fill would cut away two thirds (the taker or the
+  // goal) and blow it up, so it shows big across the middle (sides trimmed a little) with its top
+  // and bottom fading into a dark blurred copy. A close-up (media.py analyze, or "fit": "cover")
+  // fills the screen instead, cropped around the subject (focus).
+  const fitWide = opts.fitWide && V && nat && nat.w / nat.h > 1.25 && s.fit !== "cover" && (s.fit === "wide" || !s.closeup);
+  let imgs = [img];
+  if (fitWide) {
+    const back = el("img", "blur");
+    back.src = img.src;
+    img.className = "fit";
+    const h = box.h * 0.62;
+    Object.assign(img.style, { top: px(box.h * 0.42 - h / 2) + "px", height: px(h) + "px", transformOrigin: "50% 50%",
+      objectFit: "cover", objectPosition: `${Math.round(fo.x * 100)}% 50%` });
+    f.appendChild(back);
+    imgs = [img, back];
+  }
+  f.appendChild(img);
+  scene.appendChild(f);
+  if (s.frames) playFrames(imgs, line, s);
+  const t0 = line.start + (opts.delay || 0);
+  tl.fromTo(f, { y: px(70), opacity: 0, rotation: rot - 2 }, { y: 0, opacity: 1, rotation: rot, duration: ENTER * 1.3, ease: EASE_IN }, t0);
+  // a slow push; gentler when the whole wide frame is on show, so its edges stay in view
+  const z = fitWide ? 1.02 : 1.08;
+  const [z0, z1] = s.move === "out" ? [z, 1] : [1, z];
+  tl.fromTo(img, { scale: z0 }, { scale: z1, duration: line.end - t0 + 0.3, ease: "none" }, t0);
+  return f;
+}
+
+function missingSlot(scene, line, box, text, rot = 0) {
+  const m = place(el("div", "missing", `<svg viewBox="0 0 64 48" width="${px(96)}" stroke-width="3"><rect x="4" y="10" width="56" height="34" rx="5"/><circle cx="32" cy="27" r="10"/><path d="M22 10l4-6h12l4 6"/></svg>`), box);
+  m.style.transform = `rotate(${rot}deg)`;
+  const t = el("div", "");
+  t.textContent = text;
+  Object.assign(t.style, { fontSize: px(V ? 40 : 34) + "px", padding: `${px(24)}px ${px(40)}px 0`, lineHeight: "1.35" });
+  m.appendChild(t);
+  scene.appendChild(m);
+  tl.fromTo(m, { opacity: 0 }, { opacity: 1, duration: ENTER }, line.start);
+  return m;
+}
+
+// yellow name tag at pos {x, y} (output pixels); lands on t with a small bounce
+function nameTag(scene, name, role, pos, size, rot, t) {
+  const g = el("div", "tag");
+  g.textContent = name;
+  if (role) g.appendChild(el("small", "", "")).textContent = role;
+  Object.assign(g.style, { left: px(pos.x) + "px", top: px(pos.y) + "px", fontSize: px(size) + "px",
+    padding: `${px(size * 0.14)}px ${px(size * 0.34)}px ${px(size * 0.17)}px` });
+  scene.appendChild(g);
+  // keep the tag inside the frame: shrink long names
+  const room = FMT.width - pos.x - 40, w = g.getBoundingClientRect().width;
+  if (w > room) g.style.fontSize = px(size * room / w) + "px";
+  tl.fromTo(g, { opacity: 0, scale: 0.7, rotation: rot - 6 }, { opacity: 1, scale: 1, rotation: rot, duration: 10 * F, ease: "back.out(2)" }, t);
+  sfx("pop", t, 0.8);
+  return g;
+}
+
+// a cut-out (or any picture, uncropped) standing with its feet at bottom, centred on cx
+function cutout(scene, line, s, cx, bottom, height, maxW, t) {
+  const size = MEDIA_SIZE[s.mediaUrl] || { w: 1, h: 2 };
+  let h = height, w = h * size.w / size.h;
+  if (w > maxW) { w = maxW; h = w * size.h / size.w; }
+  const c = place(el("div", "cut"), { x: cx - w / 2, y: bottom - h, w, h });
+  const img = el("img");
+  img.src = s.mediaUrl;
+  c.appendChild(img);
+  scene.appendChild(c);
+  tl.fromTo(c, { y: px(80), opacity: 0 }, { y: 0, opacity: 1, duration: ENTER * 1.3, ease: EASE_IN }, t);
+  tl.to(c, { y: -px(10), duration: 1.2, ease: "sine.inOut", yoyo: true, repeat: Math.max(1, Math.floor((line.end - t) / 1.2) - 1) }, t + 0.6);
+  return c;
+}
+
+// a darkened full-bleed backdrop behind text scenes
+function backdrop(scene, line, s) {
+  if (!hasMedia(s)) return;
+  const f = mediaFrame(scene, line, s, { x: 0, y: 0, w: FMT.width, h: FMT.height }, 0, { full: true });
+  f.classList.add("dim");
+  tl.set(f, { opacity: 0.3 }, line.start + ENTER * 1.3);
+}
+
+// shrink a nowrap element's font until it fits maxW (canvas units)
+function fit(node, maxW) {
+  const w = node.scrollWidth;
+  if (w > maxW) node.style.fontSize = (parseFloat(getComputedStyle(node).fontSize) * maxW / w) + "px";
+}
+
+// ---- scenes -----------------------------------------------------------------------------
+// SCENES[type](scene, line, s): build one line's layout on its .scene element.
+// Positions are written in output pixels through px().
+const SCENES = {
+  // one real photo in a print border; label (+ role) puts a name tag beside it
+  photo(scene, line, s) {
+    const W = FMT.width;
+    const box = V ? { x: 90, y: 300, w: 900, h: 800 }
+      : s.label ? { x: 160, y: 110, w: 860, h: 760 } : { x: (W - 1200) / 2, y: 100, w: 1200, h: 780 };
+    mediaFrame(scene, line, s, box, V ? -1.5 : -1.5);
+    if (s.label) nameTag(scene, s.label, s.role, V ? { x: 140, y: 1040 } : { x: 960, y: 420 }, V ? 76 : 88, -2, cue(line, s.cue || ""));
+  },
+
+  // a short muted clip, full screen (clips are never framed like photos)
+  clip(scene, line, s) { SCENES.full(scene, line, s); },
+
+  // full-bleed picture or clip, darkened under the subtitles; label as a tag top-left
+  full(scene, line, s) {
+    mediaFrame(scene, line, s, { x: 0, y: 0, w: FMT.width, h: FMT.height }, 0, { full: true, fitWide: true });
+    scene.appendChild(el("div", "shade"));
+    if (s.label) nameTag(scene, s.label, s.role, V ? { x: 70, y: 180 } : { x: 90, y: 80 }, V ? 64 : 56, -2, cue(line, s.cue || ""));
+  },
+  // a cut-out person standing in the scene with a yellow name tag
+  person(scene, line, s) {
+    const t = cue(line, s.cue || "");
+    if (hasMedia(s)) cutout(scene, line, s, V ? 540 : 520, V ? 1430 : 900, V ? 1060 : 790, V ? 900 : 760, line.start);
+    else missingSlot(scene, line, V ? { x: 140, y: 360, w: 800, h: 1000 } : { x: 220, y: 110, w: 600, h: 780 }, s.missing || "รูปคนที่ไดคัตแล้ว");
+    nameTag(scene, s.name || "", s.role, V ? { x: 110, y: 1180 } : { x: 900, y: 420 }, V ? 76 : 88, -2, t);
+  },
+
+  // a quote in a cream box with the speaker's tag; an optional photo of them
+  quote(scene, line, s) {
+    // a clip plays full screen behind the quote (clips are never framed); a photo sits in a frame
+    const clipBack = !!s.frames && hasMedia(s);
+    if (clipBack) backdrop(scene, line, s);
+    const withPic = !clipBack && !!(s.media || s.missing);
+    if (withPic) mediaFrame(scene, line, s, V ? { x: 120, y: 200, w: 840, h: 620 } : { x: 120, y: 110, w: 860, h: 720 }, 1.5);
+    const size = 72, pad = V ? 42 : 44;
+    const box = V ? { x: 110, y: withPic ? 930 : 640, w: 860 } : { x: withPic ? 1080 : 460, y: withPic ? 260 : 300, w: withPic ? 720 : 1000 };
+    const q = el("div", "quote");
+    Object.assign(q.style, { left: px(box.x) + "px", top: px(box.y) + "px", width: px(box.w) + "px", fontSize: px(size) + "px",
+      padding: `${px(pad * 0.8)}px ${px(pad)}px` });
+    const mark = el("div", "mark", "“");
+    Object.assign(mark.style, { fontSize: px(200) + "px", left: -px(22) + "px", top: -px(70) + "px" });
+    q.appendChild(mark);
+    for (const r of wrapRows(s.text || "", px(box.w - 2 * pad), fontOf(700, px(size)))) q.appendChild(el("div", "row", "")).textContent = r.text;
+    if (s.en) { const en = el("div", "en", ""); en.textContent = s.en; q.appendChild(en); }
+    scene.appendChild(q);
+    for (const n of q.querySelectorAll(".row,.en")) fit(n, px(box.w - 2 * pad));
+    tl.fromTo(q, { opacity: 0, y: px(40) }, { opacity: 1, y: 0, duration: ENTER, ease: EASE_IN }, line.start + 6 * F);
+    tl.fromTo(mark, { scale: 0 }, { scale: 1, duration: 10 * F, ease: "back.out(2)" }, line.start + 10 * F);
+    if (s.by) nameTag(scene, s.by, null, { x: box.x + box.w * 0.3, y: box.y + q.offsetHeight * K + 28 }, 44, -2, line.start + 16 * F);
+  },
+
+  // a big yellow number with its label; counts up when it is a whole number
+  number(scene, line, s) {
+    backdrop(scene, line, s);
+    const n = el("div", "number");
+    if (V) Object.assign(n.style, { left: 0, right: 0, top: px(250) + "px", flexDirection: "column", textAlign: "center" });
+    else Object.assign(n.style, { left: px(300) + "px", right: px(120) + "px", top: px(40) + "px", flexDirection: "row", gap: px(50) + "px" });
+    const value = el("div", "value", "");
+    value.textContent = s.value;
+    value.style.fontSize = px(V ? 520 : 560) + "px";
+    const words = el("div", "", "");
+    if (V) words.style.marginTop = -px(60) + "px";
+    const label = el("div", "label", "");
+    label.textContent = s.label || "";
+    label.style.fontSize = px(V ? 70 : 92) + "px";
+    words.appendChild(label);
+    if (s.sub) { const sub = el("div", "sub", ""); sub.textContent = s.sub; sub.style.fontSize = px(V ? 44 : 50) + "px"; words.appendChild(sub); }
+    n.append(value, words);
+    scene.appendChild(n);
+    fit(value, px(V ? 1000 : 1100));
+    for (const k of words.children) fit(k, px(V ? 960 : 700));
+    const t = cue(line, s.cue || "");
+    tl.fromTo(value, { scale: 0.6, opacity: 0 }, { scale: 1, opacity: 1, duration: 12 * F, ease: "back.out(1.8)" }, t);
+    tl.fromTo(words, { opacity: 0, y: px(30) }, { opacity: 1, y: 0, duration: ENTER, ease: EASE_IN }, t + 6 * F);
+    sfx("hit", t, 0.9);
+    const target = /^\d+$/.test(String(s.value)) ? +s.value : null;
+    if (target != null) renderers.push(() => {
+      const p = Math.min(1, Math.max(0, (tl.time() - t) / 0.8));
+      value.textContent = String(Math.round(target * (1 - Math.pow(1 - p, 3))));
+    });
+  },
+
+  // a centre picture with up to six others popping in around it (clubs chasing a player...)
+  around(scene, line, s) {
+    const c = V ? { x: 540, y: 820, size: 520, rx: 390, ry: 420, item: 190 } : { x: 960, y: 470, size: 520, rx: 620, ry: 300, item: 170 };
+    const t = cue(line, s.cue || "");
+    if (hasMedia(s)) cutout(scene, line, s, c.x, c.y + c.size / 2, c.size, c.size, line.start);
+    else missingSlot(scene, line, { x: c.x - c.size / 2, y: c.y - c.size / 2, w: c.size, h: c.size }, s.missing || "รูปตรงกลาง");
+    const items = (s.items || []).slice(0, 6);
+    items.forEach((it, k) => {
+      const a = -Math.PI / 2 + (k + 0.5) * 2 * Math.PI / items.length;
+      const x = c.x + c.rx * Math.cos(a), y = c.y + c.ry * Math.sin(a);
+      const item = el("div", "item");
+      Object.assign(item.style, { left: px(x - c.item / 2) + "px", top: px(y - c.item / 2) + "px", width: px(c.item) + "px" });
+      const pic = el("div", "pic");
+      Object.assign(pic.style, { width: px(c.item) + "px", height: px(c.item) + "px", padding: px(8) + "px" });
+      if (hasMedia(it)) { const img = el("img"); img.src = it.mediaUrl; pic.appendChild(img); }
+      item.appendChild(pic);
+      if (it.label) {
+        const lb = el("div", "around-label", "");
+        lb.textContent = it.label;
+        lb.style.fontSize = px(V ? 34 : 30) + "px";
+        item.appendChild(lb);
+      }
+      scene.appendChild(item);
+      if (it.label) fit(item.lastChild, px(c.item * 1.4));
+      tl.fromTo(item, { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 10 * F, ease: "back.out(2)" }, t + 0.25 + k * 0.18);
+      sfx("pop", t + 0.25 + k * 0.18, 0.6);
+    });
+  },
+
+  // a small table (league standings...): rows slide in, one row highlighted
+  table(scene, line, s) {
+    const g = V ? { x: 90, y: 360, w: 900, row: 112, size: 52 } : { x: 460, y: 80, w: 1000, row: 88, size: 40 };
+    const box = el("div", "table");
+    Object.assign(box.style, { left: px(g.x) + "px", top: px(g.y) + "px", width: px(g.w) + "px", fontSize: px(g.size) + "px" });
+    if (s.title) {
+      const ti = el("div", "title", "");
+      ti.textContent = s.title;
+      Object.assign(ti.style, { fontSize: px(g.size * 1.15) + "px", marginBottom: px(24) + "px", whiteSpace: "nowrap" });
+      box.appendChild(ti);
+    }
+    const rowEl = (cells, cls) => {
+      const r = el("div", "row " + cls);
+      Object.assign(r.style, { height: px(g.row - 12) + "px", marginBottom: px(12) + "px", padding: `0 ${px(30)}px` });
+      cells.forEach((c, k) => {
+        const cell = el("div", "cell", "");
+        cell.textContent = c;
+        if (k) Object.assign(cell.style, { width: px(170) + "px", textAlign: "right" });
+        r.appendChild(cell);
+      });
+      box.appendChild(r);
+      return r;
+    };
+    if (s.columns) rowEl(s.columns, "head");
+    const rows = (s.rows || []).slice(0, 6).map((cells, k) => rowEl(cells, k === s.highlight ? "hl" : ""));
+    scene.appendChild(box);
+    for (const ti of box.querySelectorAll(".title")) fit(ti, px(g.w));
+    for (const c of box.querySelectorAll(".cell:first-child")) fit(c, c.clientWidth);
+    tl.fromTo(rows, { opacity: 0, x: -px(60) }, { opacity: 1, x: 0, duration: ENTER, ease: EASE_IN, stagger: 3 * F }, line.start + 4 * F);
+    const hl = rows[s.highlight];
+    if (hl) {
+      const th = cue(line, s.cue || "") + 0.4;
+      tl.fromTo(hl, { scale: 1 }, { scale: 1.04, duration: 8 * F, yoyo: true, repeat: 1 }, th);
+      sfx("pop", th, 0.8);
+    }
+  },
+
+  // a chapter card: "บทที่ N" in accent over the chapter's title
+  chapter(scene, line, s) {
+    const box = el("div", "chapter");
+    box.style.top = px(V ? 760 : 380) + "px";
+    const no = el("div", "no", "");
+    no.textContent = s.label || "";
+    no.style.fontSize = px(V ? 48 : 40) + "px";
+    const title = el("div", "title", "");
+    title.textContent = s.title || "";
+    title.style.fontSize = px(V ? 96 : 88) + "px";
+    title.style.padding = `0 ${px(80)}px`;
+    const rule = el("div", "rule");
+    rule.style.width = px(160) + "px";
+    rule.style.marginTop = px(36) + "px";
+    box.append(no, title, rule);
+    scene.appendChild(box);
+    tl.fromTo([no, title], { y: px(40), opacity: 0 }, { y: 0, opacity: 1, duration: ENTER, ease: EASE_IN, stagger: 4 * F }, line.start + 2 * F);
+    tl.fromTo(rule, { scaleX: 0 }, { scaleX: 1, duration: ENTER, ease: EASE_IN }, line.start + 8 * F);
+    sfx("hit", line.start + 2 * F, 0.5);
+  },
+};
+
+// ---- boot -------------------------------------------------------------------------------
+function applyProfile(p) {
+  Object.entries(p.colors || {}).forEach(([k, v]) => root.setProperty("--" + k, v));
+  const font = p.font || "Kanit";
+  root.setProperty("--font", `"${font}"`);
+  const id = font.toLowerCase().replace(/\s+/g, "-");
+  const faces = [];
+  for (const w of [400, 700, 900]) {
+    faces.push(`@font-face{font-family:"${font}";font-weight:${w};src:url(node_modules/@fontsource/${id}/files/${id}-thai-${w}-normal.woff2);unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC}`);
+    faces.push(`@font-face{font-family:"${font}";font-weight:${w};src:url(node_modules/@fontsource/${id}/files/${id}-latin-${w}-normal.woff2)}`);
+  }
+  document.head.appendChild(el("style", "", faces.join("\n")));
+  return Promise.all([400, 700, 900].flatMap(w => [
+    document.fonts.load(`${w} 100px "${font}"`, "ทดสอบ"),
+    document.fonts.load(`${w} 100px "${font}"`, "Test 123"),
+  ]));
+}
+
+// A jagged tear line down the frame: x in % of the width at each step, seeded per cut so a
+// render is always the same, leaning a little so no two tears look alike.
+function tearLine(seed, steps = 26) {
+  let r = seed * 9301 + 49297;
+  const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
+  const lean = (rnd() - 0.5) * 14, mid = 50 + (rnd() - 0.5) * 10;
+  return [...Array(steps + 1).keys()].map(k => {
+    const y = 100 * k / steps;
+    return { x: mid + lean * (y / 100 - 0.5) + (rnd() - 0.5) * 3.2, y };
+  });
+}
+const poly = pts => `polygon(${pts.map(p => `${p.x.toFixed(2)}% ${p.y.toFixed(2)}%`).join(",")})`;
+
+// Each cut freezes the outgoing scene as it looks on its last frame, rips that picture into two
+// halves along a tear line, and pulls them apart over the incoming scene.
+function tearCuts(data) {
+  const cam = document.getElementById("camera"), host = document.getElementById("tears");
+  const scenes = [...cam.children];
+  data.lines.forEach((line, i) => {
+    if (!i) return;
+    const T = line.start, old = scenes[i - 1];
+    // the old scene exactly as it is just before the cut (camera drift included)
+    tl.seek(T - F, false);
+    renderers.forEach(r => r());
+    const camScale = gsap.getProperty(cam, "scale");
+    const snap = old.cloneNode(true);
+    snap.classList.remove("scene");
+    snap.classList.add("shot");
+    const edge = tearLine(i + 1);
+    const rim = edge.map((p, k) => ({ x: p.x + (k % 2 ? 0.9 : 0.5), y: p.y }));  // a ragged white paper edge
+    const rimR = edge.map((p, k) => ({ x: p.x - (k % 3 ? 0.9 : 0.4), y: p.y }));
+    const halves = [
+      ["l", [{ x: 0, y: 0 }, ...edge, { x: 0, y: 100 }], [{ x: 0, y: 0 }, ...rim, { x: 0, y: 100 }], -1],
+      ["r", [{ x: 100, y: 0 }, ...edge, { x: 100, y: 100 }], [{ x: 100, y: 0 }, ...rimR, { x: 100, y: 100 }], 1],
+    ];
+    for (const [side, shape, rimShape, dir] of halves) {
+      const piece = el("div", "tear");
+      piece.dataset.side = side;
+      const paper = el("div", "rim");
+      paper.style.clipPath = poly(rimShape);
+      const shot = side === "l" ? snap : snap.cloneNode(true);
+      shot.style.clipPath = poly(shape);
+      piece.append(paper, shot);
+      host.appendChild(piece);
+      tl.set(piece, { opacity: 1, x: 0, y: 0, rotation: 0 }, T);
+      tl.to(piece, { x: dir * DW * 0.62, y: px(40), rotation: dir * 7, duration: 0.55, ease: "power2.in" }, T + 2 * F);
+      tl.set(piece, { opacity: 0 }, T + 0.6);
+    }
+    tl.set(host, { scale: camScale }, T);
+    sfx("tear", T, 1);
+  });
+  tl.seek(0, false);
+}
+
+function build(data) {
+  KEEP = data.keep_words || [];
+  const tear = data.transition !== "fade";
+  const cam = document.getElementById("camera");
+  tl.fromTo(cam, { scale: 1 }, { scale: 1.03, duration: data.total, ease: "none" }, 0);
+  data.lines.forEach((line, i) => {
+    const scene = el("div", "scene");
+    cam.appendChild(scene);
+    // a cut: torn (see tearCuts) or a soft cross-fade with a whoosh
+    if (i && tear) tl.set(scene, { opacity: 1 }, line.start);
+    else if (i) tl.fromTo(scene, { opacity: 0 }, { opacity: 1, duration: FADE, ease: "none" }, line.start);
+    else tl.set(scene, { opacity: 1 }, 0);
+    if (!(i && tear)) sfx("whoosh", line.start - 3 * F, i === 0 ? 0.4 : 0.6);
+    const make = SCENES[line.scene.type];
+    if (!make) throw new Error(`unknown scene type "${line.scene.type}" on line ${i + 1}`);
+    make(scene, line, line.scene);
+    // hand adjustments from the studio for this size (prepare.mjs picks the size's set)
+    for (const [path, tw] of Object.entries(line.scene.tweaks || {})) {
+      let node = scene;
+      for (const k of path.split("/")) node = node && node.children[+k];
+      if (!node) continue;
+      const id = `${i}-${path.replace(/\//g, "_")}`;
+      node.setAttribute("data-tweak", id);
+      document.head.appendChild(el("style", "", `[data-tweak="${id}"]{translate:${tw.x || 0}px ${tw.y || 0}px !important;scale:${tw.s || 1} !important${tw.h ? ";opacity:0 !important" : ""}}`));
+    }
+    if (i < data.lines.length - 1) {
+      if (tear) tl.set(scene, { opacity: 0 }, data.lines[i + 1].start);
+      else tl.to(scene, { opacity: 0, duration: FADE, ease: "none" }, data.lines[i + 1].start + FADE);
+    }
+  });
+  if (tear) tearCuts(data);
+  subtitles(data);
+  channelPill(data);
+  tl.set({}, {}, data.total);
+  window.SFX_EVENTS = SFX.sort((a, b) => a.t - b.t);
+}
+
+window.seekTo = function (t, frame) {
+  tl.seek(t, false);
+  renderers.forEach(r => r());
+  const waits = PENDING.splice(0);
+  const g = document.getElementById("grain");
+  g.style.transform = `translate(${(frame * 73) % 180 - 90}px, ${(frame * 151) % 180 - 90}px)`;
+  return Promise.all(waits);
+};
+
+window.READY = applyProfile(PROFILE)
+  .then(() => Promise.all([document.fonts.ready, loadMedia(window.TIMELINE)]))
+  .then(() => { build(window.TIMELINE); return true; });
+</script>
+</body>
+</html>

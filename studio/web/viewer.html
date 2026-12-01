@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>พรีวิว · Explainer Studio</title>
+<link rel="stylesheet" href="/engine/node_modules/@fontsource/kanit/400.css">
+<style>
+  /* the preview alone, fitted to the window; the editor window drives the time */
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: #e7e8ea; font: 14px Kanit, system-ui, sans-serif; }
+  #wrap { position: absolute; inset: 0; display: grid; place-items: center; }
+  #box { position: relative; overflow: hidden; background: #000; }
+  #frame { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+  #hint { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: rgba(28, 29, 33, .9); border: 1px solid #33353b; border-radius: 20px; padding: 6px 16px; font-size: 13px; transition: opacity .6s; white-space: nowrap; }
+  #hint.hide { opacity: 0; pointer-events: none; }
+  #wait { position: fixed; inset: 0; display: grid; place-items: center; color: #8b8e96; text-align: center; padding: 20px; }
+  #wait[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="box"><iframe id="frame" title="พรีวิว"></iframe></div></div>
+<div id="wait">รอหน้าต่างหลักของ Explainer Studio…<br>เปิดโปรเจคไว้ในหน้าต่างหลัก แล้วภาพจะขึ้นที่นี่</div>
+<div id="hint">ดับเบิลคลิก หรือกด F เพื่อเต็มจอ · ลากหน้าต่างนี้ไปจออื่นได้</div>
+<script>
+const $ = id => document.getElementById(id);
+const bus = new BroadcastChannel("explainer-preview");
+let cur = null, ready = false, want = 0, busy = false, W = 1080, H = 1920;
+
+function fit() {
+  const k = Math.min(innerWidth / W, innerHeight / H);
+  Object.assign($("box").style, { width: W * k + "px", height: H * k + "px" });
+  Object.assign($("frame").style, { width: W + "px", height: H + "px", transform: `scale(${k})` });
+}
+
+// seek to the newest time asked for; while a seek is decoding, only the latest request waits
+async function pump() {
+  if (busy || !ready) return;
+  busy = true;
+  try {
+    let done = -1;
+    while (done !== want) {
+      done = want;
+      const w = $("frame").contentWindow;
+      if (w && w.seekTo) await w.seekTo(done, Math.round(done * 30));
+    }
+  } catch {}
+  busy = false;
+}
+
+bus.onmessage = async e => {
+  const m = e.data || {};
+  if (m.type === "t") { want = m.t; pump(); return; }
+  if (m.type !== "load") return;
+  W = m.w; H = m.h; want = m.t; fit();
+  const src = `/engine/preview.html?p=${encodeURIComponent(m.slug)}&v=${m.version}`;
+  document.title = `พรีวิว · ${m.slug}`;
+  if (src === cur) return pump();
+  cur = src; ready = false;
+  await new Promise(res => { $("frame").onload = res; $("frame").src = src; });
+  try { await $("frame").contentWindow.READY; } catch {}
+  ready = true;
+  $("wait").hidden = true;
+  pump();
+};
+bus.postMessage({ type: "hello" });
+// the main window may be reloading: keep asking until it answers
+const ask = setInterval(() => cur ? clearInterval(ask) : bus.postMessage({ type: "hello" }), 1500);
+
+function full() { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
+addEventListener("dblclick", full);
+addEventListener("keydown", e => { if (e.code === "KeyF") full(); });
+addEventListener("resize", fit);
+let hideT;
+const showHint = () => { $("hint").classList.remove("hide"); clearTimeout(hideT); hideT = setTimeout(() => $("hint").classList.add("hide"), 2500); };
+addEventListener("mousemove", showHint);
+showHint();
+fit();
+</script>
+</body>
+</html>

@@ -1,0 +1,159 @@
+"""Free preview voice for the studio, so a script can be heard before any credits are spent.
+
+    python voice.py <project_dir>   -> <project>/build/preview/timeline.json + voice.wav
+
+One edge-tts request per line, cached by its text and voice, so editing a line
+re-voices only that line. The free edge endpoint refuses bursts of requests; a
+line it refuses is read by Google Translate's voice (gTTS, also free, no word
+timings) and edge is tried again on the next run. Only when both fail does a
+line get silence of its estimated length (marked "silent" in the timeline).
+"""
+import asyncio
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
+from common import ensure_ffmpeg, load_profile, load_script  # noqa: E402
+from tts import LEAD_IN, TAIL, char_times, duration, edge, line_voice  # noqa: E402
+
+GAP = 0.15  # pause between lines; the real voice reads the whole script in one breath
+
+
+@contextmanager
+def only_one(build):
+    """The studio and snap.py (run by Claude) may both voice a project at once; take turns."""
+    if sys.platform != "win32":
+        yield
+        return
+    import msvcrt
+    with open(build / ".lock", "a+") as f:
+        for _ in range(240):
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                time.sleep(0.5)
+        try:
+            yield
+        finally:
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+
+
+def playable(mp3):
+    try:
+        return duration(mp3) > 0
+    except Exception:
+        return False
+
+
+def edge_line(text, cfg, mp3, js):
+    """edge-tts for one line, written under temporary names so a failed or interrupted
+    request never leaves a broken file in the cache."""
+    tmp = mp3.with_suffix(".part")
+    try:
+        pieces = asyncio.run(edge(text, cfg, tmp, tries=1))
+        if not playable(tmp):
+            raise RuntimeError("empty audio")
+        os.replace(tmp, mp3)
+        js.write_text(json.dumps(pieces, ensure_ascii=False), encoding="utf-8")
+        return True
+    except Exception as e:
+        print(f"edge-tts: {type(e).__name__}", file=sys.stderr)
+        tmp.unlink(missing_ok=True)
+        return False
+
+
+def gtts_line(text, cache, cps):
+    """Google Translate's Thai voice for one line, cached; None when it fails too.
+    It speaks slowly, so it is sped up to the profile's speaking rate."""
+    mp3 = cache / ("gtts-" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] + ".mp3")
+    if mp3.exists() and playable(mp3):
+        return mp3
+    tmp = mp3.with_suffix(".part")
+    try:
+        from gtts import gTTS
+        slow = tmp.with_suffix(".slow.mp3")
+        gTTS(text, lang="th").save(str(slow))
+        if not playable(slow):
+            raise RuntimeError("empty audio")
+        tempo = min(1.6, max(1.0, duration(slow) / (len(text) / cps)))
+        subprocess.check_call(["ffmpeg", "-y", "-v", "error", "-i", str(slow), "-filter:a", f"atempo={tempo:.3f}",
+                               "-f", "mp3", str(tmp)])
+        slow.unlink(missing_ok=True)
+        os.replace(tmp, mp3)
+        return mp3
+    except Exception as e:
+        print(f"gTTS: {type(e).__name__}", file=sys.stderr)
+        tmp.unlink(missing_ok=True)
+        return None
+
+
+def make(project):
+    project = Path(project)
+    profile, script = load_profile(), load_script(project)
+    tts = {**profile["tts"], **script.get("tts", {}), "provider": "edge"}
+    cps = tts.get("chars_per_sec", 13)
+    cast = script.get("cast", {})
+    build = project / "build" / "preview"
+    cache = build / "lines"
+    cache.mkdir(parents=True, exist_ok=True)
+
+    parts, lines, t = [], [], LEAD_IN
+    edge_ok = True
+    for i, l in enumerate(script["lines"]):
+        cfg = line_voice(tts, cast, l)
+        key = hashlib.sha256(json.dumps([l["say"], "edge", cfg], ensure_ascii=False).encode()).hexdigest()[:16]
+        mp3, js = cache / f"{key}.mp3", cache / f"{key}.json"
+        if not (mp3.exists() and js.exists()) and edge_ok:
+            # refused or offline: the rest of this run uses gTTS
+            edge_ok = edge_line(l["say"], cfg, mp3, js)
+        pieces = json.loads(js.read_text(encoding="utf-8")) if mp3.exists() and js.exists() else None
+        if pieces is None:
+            mp3 = gtts_line(l["say"], cache, cps)
+        silent = mp3 is None
+        if silent:
+            d = len(l["say"]) / cps
+            charT = [t + k / cps for k in range(len(l["say"]))]
+        else:
+            d = duration(mp3)
+            # gTTS gives no timings: spread the characters evenly over the line
+            rel = char_times(l["say"], pieces) if pieces else [k * d / max(1, len(l["say"])) for k in range(len(l["say"]))]
+            charT = [t + x for x in rel]
+            parts.append((mp3, t))
+        lines.append({"say": l["say"], "start": 0.0 if i == 0 else t - 0.12, "charT": charT, "silent": silent})
+        t += d + GAP
+    total = t - GAP + TAIL
+    for i, l in enumerate(lines):
+        l["end"] = lines[i + 1]["start"] if i + 1 < len(lines) else total
+
+    # place every voiced line at its start time on one track
+    inputs, filt = ["-f", "lavfi", "-t", str(total), "-i", "anullsrc=r=48000:cl=stereo"], []
+    for k, (mp3, start) in enumerate(parts, 1):
+        inputs += ["-i", str(mp3)]
+        filt.append(f"[{k}:a]aresample=48000,adelay={int(start * 1000)}:all=1[a{k}]")
+    filt.append("[0:a]" + "".join(f"[a{k}]" for k in range(1, len(parts) + 1))
+                + f"amix=inputs={len(parts) + 1}:normalize=0:duration=first[out]")
+    subprocess.check_call(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", ";".join(filt),
+                           "-map", "[out]", "-ac", "2", str(build / "voice.wav")])
+    (build / "timeline.json").write_text(
+        json.dumps({"digest": "preview", "provider": "edge", "total": total, "lines": lines},
+                   ensure_ascii=False, indent=1), encoding="utf-8")
+    silent = sum(l["silent"] for l in lines)
+    print(f"preview voice: {len(lines)} lines, {silent} silent, total {total:.2f}s", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    ensure_ffmpeg()
+    target = Path(sys.argv[1]) / "build" / "preview"
+    target.mkdir(parents=True, exist_ok=True)
+    with only_one(target):
+        make(sys.argv[1])

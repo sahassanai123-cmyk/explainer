@@ -1,0 +1,32 @@
+{
+ "name": "docu-min",
+ "style": "documentary",
+ "channel_handle": "@BehindThePitch",
+ "formats": [
+  {
+   "width": 1080,
+   "height": 1920
+  },
+  {
+   "width": 1920,
+   "height": 1080
+  }
+ ],
+ "lines": [
+  {
+   "say": "ทดสอบเสียงพากย์สารคดีสั้น",
+   "scene": {
+    "type": "photo",
+    "media": "media/a.jpg",
+    "nested": {
+     "media": "media/a.jpg"
+    },
+    "tweaks@1080x1920": {
+     "0": {
+      "x": 10
+     }
+    }
+   }
+  }
+ ]
+}

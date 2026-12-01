@@ -1,0 +1,1407 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>Explainer Template</title>
+<style>
+  /* colours and font come from profile.json, injected before build() */
+  :root {
+    --bg: #0c0e11; --surface: #15181d; --line: #2b3038;
+    --text: #f3f4f6; --muted: #7d8794; --accent: #ffd23f;
+    --font: Kanit;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: var(--fw, 1080px); height: var(--fh, 1920px); overflow: hidden; background: var(--bg); }
+  body { font-family: var(--font), sans-serif; color: var(--text); }
+
+  /* scenes are laid out on a canvas 1920 units tall whose width follows the video's shape
+     (1080 for 9:16), then scaled to the video's real size */
+  #stage { position: absolute; left: 0; top: 0; width: var(--dw, 1080px); height: 1920px; overflow: hidden;
+    transform: scale(var(--k, 1)); transform-origin: 0 0;
+    background: radial-gradient(120% 70% at 50% 38%, color-mix(in srgb, var(--surface) 70%, var(--bg)) 0%, var(--bg) 62%); }
+  #camera { position: absolute; inset: 0; transform-origin: 50% 45%; }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+
+  .mono { letter-spacing: 0.16em; text-transform: uppercase; }
+  .label { position: absolute; left: 0; right: 0; text-align: center; font-size: 30px; color: var(--muted); }
+  /* channel name: a small brand tag in the top-left corner, above every scene */
+  #channel { position: absolute; left: 80px; top: 120px; display: flex; align-items: center; gap: 14px;
+    font-size: 30px; font-weight: 700; color: var(--text); z-index: 20; text-shadow: 0 2px 12px rgba(0,0,0,0.8); }
+  #channel .mark { width: 40px; height: 40px; border-radius: 10px; background: var(--accent); display: grid; place-items: center; }
+
+  .caption { position: absolute; left: 96px; right: 96px; text-align: center;
+    font-weight: 700; font-size: 132px; line-height: 1.25; white-space: nowrap; }
+  .caption .w { display: inline-block; white-space: pre; }
+  .caption .accent { color: var(--accent); display: inline-block; white-space: nowrap; text-align: left; }
+
+  .icon { position: absolute; left: 50%; stroke: var(--text); fill: none;
+    stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+
+  .stack { position: absolute; left: 140px; right: 140px; display: flex; flex-direction: column; gap: 26px; }
+  .card { display: flex; align-items: center; gap: 30px; height: 118px; padding: 0 40px;
+    background: var(--surface); border: 3px solid var(--line); border-radius: 26px; }
+  .card .app { width: 60px; height: 60px; flex: none; border-radius: 16px; border: 4px solid var(--text);
+    display: grid; place-items: center; font-weight: 700; font-size: 30px; }
+  .card .name { flex: 1; font-size: 48px; white-space: nowrap; overflow: hidden; }
+  .card .val { font-weight: 700; font-size: 36px; letter-spacing: 0.1em; color: var(--accent); }
+  .card .val.off { color: var(--muted); }
+  .card.on { border-color: var(--accent); }
+  .box { width: 60px; height: 60px; flex: none; border-radius: 14px; border: 4px solid var(--muted); position: relative; }
+  .card.on .box { border-color: var(--accent); background: var(--accent); }
+  .box svg { position: absolute; inset: 6px; stroke: var(--bg); stroke-width: 9; fill: none;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .step-n { width: 64px; height: 64px; flex: none; border-radius: 50%; border: 4px solid var(--line);
+    display: grid; place-items: center; font-weight: 700; font-size: 32px; color: var(--muted); }
+  .card.on .step-n { border-color: var(--accent); color: var(--bg); background: var(--accent); }
+
+  .keys { position: absolute; left: 0; right: 0; display: flex; justify-content: center; gap: 30px; }
+  .key { min-width: 190px; height: 180px; padding: 0 36px; display: grid; place-items: center;
+    font-weight: 700; font-size: 50px; background: var(--surface); border: 4px solid var(--line);
+    border-radius: 30px; box-shadow: 0 16px 0 #07080a; }
+  .key.down { border-color: var(--accent); color: var(--accent); }
+  .keys .plus { align-self: center; font-weight: 700; font-size: 64px; color: var(--muted); margin-top: -16px; }
+  .keys.many .key { min-width: 150px; height: 160px; padding: 0 26px; font-size: 42px; }
+
+  .counter { position: absolute; left: 0; right: 0; text-align: center; }
+  .counter .num { font-weight: 700; font-size: 330px; line-height: 1; font-variant-numeric: tabular-nums; }
+  .counter .unit { font-size: 64px; color: var(--accent); margin-left: 18px; }
+  .bar { position: absolute; left: 160px; right: 160px; height: 34px; border-radius: 17px;
+    background: var(--surface); border: 3px solid var(--line); overflow: hidden; }
+  .bar i { position: absolute; inset: 0; background: var(--accent); transform-origin: 0 50%; }
+
+  .compare { position: absolute; left: 90px; right: 90px; display: flex; gap: 36px; }
+  .panel { flex: 1; height: 420px; border-radius: 34px; background: var(--surface); border: 4px solid var(--line);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+  .panel .t { font-size: 40px; color: var(--muted); }
+  .panel .v { font-size: 96px; font-weight: 700; }
+  .panel.win { border-color: var(--accent); }
+  .panel.win .v { color: var(--accent); }
+  .vs { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 96px; height: 96px;
+    border-radius: 50%; background: var(--bg); border: 4px solid var(--line); display: grid; place-items: center;
+    font-weight: 700; font-size: 34px; color: var(--muted); }
+
+  .pill { position: absolute; left: 50%; display: flex; align-items: center; gap: 22px;
+    padding: 30px 46px; border: 3px solid var(--line); border-radius: 60px; background: var(--surface);
+    font-size: 50px; white-space: nowrap; }
+  .pill .brace { font-size: 54px; color: var(--muted); }
+  .pill .hl { color: var(--accent); }
+
+  .shot { position: absolute; left: 80px; right: 80px; overflow: hidden; border-radius: 28px;
+    background: var(--surface); border: 3px solid var(--line); box-shadow: 0 30px 80px rgba(0,0,0,0.55); }
+  .shot img { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: block; }
+  .focus { position: absolute; border: 6px solid var(--accent); border-radius: 18px; opacity: 0;
+    box-shadow: 0 0 0 4000px rgba(0,0,0,0.45), 0 0 30px var(--accent); }
+
+  .char { position: absolute; transform-origin: 50% 100%; }
+  .char img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 24px 40px rgba(0,0,0,0.6)); }
+  .codelines { position: absolute; left: 190px; right: 190px; height: 270px; }
+  .codelines i { position: absolute; left: 0; height: 16px; border-radius: 8px; background: var(--line); }
+  .title-name { position: absolute; left: 0; right: 0; text-align: center; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+  .title-name span { display: inline-block; }
+  .stars { position: absolute; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 26px; }
+  .stars svg.star { width: 150px; height: 150px; overflow: visible; }
+  .stars .count { font-weight: 700; font-size: 120px; color: #ffcf4a; font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 30px rgba(255, 190, 40, 0.45); }
+  .spark { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: #ffe58a;
+    box-shadow: 0 0 12px #ffcf4a; left: 70px; top: 70px; opacity: 0; }
+
+  .art { position: absolute; }
+  .art svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .art .l { fill: none; stroke: var(--text); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+  .art .t { fill: none; stroke: var(--text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+  .art .a { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+  .art .af { fill: var(--accent); }
+  .art .m { fill: none; stroke: var(--muted); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+  .art text { font-family: var(--font), sans-serif; font-weight: 700; }
+  .card .app svg { width: 40px; height: 40px; stroke: var(--text); fill: none; stroke-width: 12; stroke-linecap: round; stroke-linejoin: round; }
+  .card .app.dot { border: none; }
+  .card .app.dot::after { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); }
+
+  /* story shots: full-frame drawing, puppets on top, subtitle below */
+  .story-cam { position: absolute; inset: 0; transform-origin: 0 0; }
+  .story-bg { position: absolute; inset: 0; }
+  .story svg { display: block; overflow: visible; }
+  .story-bg svg { width: var(--dw, 1080px); height: 1920px; }
+  .actor { position: absolute; transform-origin: 50% 100%; }
+  .pose { transform-origin: 50% 100%; }
+  .story .l { fill: none; stroke: var(--text); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+  .story .t { fill: none; stroke: var(--text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+  .story .a { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+  .story .m { fill: none; stroke: var(--muted); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+  .story .d { fill: none; stroke: var(--line); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  .story .af { fill: var(--accent); }
+  .story .wf { fill: var(--text); }
+  .story .mf { fill: var(--muted); }
+  .story .kf { fill: var(--bg); }
+  .story .s { fill: var(--surface); stroke: var(--text); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+  .story .sa { fill: var(--surface); stroke: var(--accent); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+  .story .z { fill: #17211a; stroke: #8fd18a; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+  .story .zf { fill: #8fd18a; }
+  .story .zl { fill: none; stroke: #8fd18a; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  /* limbs: a thick outline stroke with a thinner fill stroke drawn on top of it */
+  .story .tube { fill: none; stroke: var(--text); stroke-width: 30; stroke-linecap: round; stroke-linejoin: round; }
+  .story .tubea { fill: none; stroke: var(--accent); stroke-width: 30; stroke-linecap: round; stroke-linejoin: round; }
+  .story .tubez { fill: none; stroke: #8fd18a; stroke-width: 30; stroke-linecap: round; stroke-linejoin: round; }
+  .story .tubei { fill: none; stroke: var(--surface); stroke-width: 20; stroke-linecap: round; stroke-linejoin: round; }
+  .story .tubezi { fill: none; stroke: #17211a; stroke-width: 20; stroke-linecap: round; stroke-linejoin: round; }
+  .story .hf { fill: var(--line); stroke: var(--text); stroke-width: 5; stroke-linejoin: round; }
+  .story .hf2 { fill: #4a3b5c; stroke: var(--text); stroke-width: 5; stroke-linejoin: round; }
+  /* coloured puppets: each drawing sets its own palette on its root <svg style="--skin:..; ...">
+     (--skin --hair --top --bottom --shoe --ink), so a character keeps its look in every episode */
+  .actor svg { --ink: #14161a; filter: drop-shadow(0 0 1.5px rgba(255,255,255,0.6)); }
+  .story .skin { fill: var(--skin); stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; }
+  .story .hair { fill: var(--hair); stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; }
+  .story .top { fill: var(--top); stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; }
+  .story .bottom { fill: var(--bottom); stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; }
+  .story .shoe { fill: var(--shoe); stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; }
+  .story .white { fill: #ffffff; stroke: var(--ink); stroke-width: 4; }
+  .story .ink { fill: none; stroke: var(--ink); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+  .story .inkf { fill: var(--ink); }
+  .story .limb { fill: none; stroke: var(--ink); stroke-width: 30; stroke-linecap: round; stroke-linejoin: round; }
+  .story .limb-top, .story .limb-bottom, .story .limb-skin { fill: none; stroke-width: 20; stroke-linecap: round; stroke-linejoin: round; }
+  .story .limb-top { stroke: var(--top); }
+  .story .limb-bottom { stroke: var(--bottom); }
+  .story .limb-skin { stroke: var(--skin); }
+  .story .glow { filter: drop-shadow(0 0 14px var(--accent)); }
+  .story .wglow { filter: drop-shadow(0 0 18px rgba(255,255,255,0.7)); }
+  .story text { font-family: var(--font), sans-serif; font-weight: 700; }
+  .story .eye { transform-box: fill-box; transform-origin: center; }
+  .story-flash { position: absolute; inset: 0; opacity: 0; }
+  .story-shade { position: absolute; left: 0; right: 0; bottom: 0; height: 620px;
+    background: linear-gradient(to bottom, rgba(12,14,17,0), rgba(12,14,17,0.92) 45%); }
+  .sub { position: absolute; left: 70px; right: 70px; top: 1540px; text-align: center; }
+  .sub .who { display: inline-block; padding: 8px 30px; border-radius: 40px; background: var(--accent); color: var(--bg);
+    font-weight: 700; font-size: 38px; margin-bottom: 18px; }
+  .sub .say { font-weight: 700; font-size: 62px; line-height: 1.3; }
+  .sub .say.narr { color: #c9ced6; font-weight: 400; }
+  .sub .hl { color: var(--accent); display: inline-block; }
+  .overlay { position: absolute; left: 0; right: 0; text-align: center; }
+  .overlay .big { font-weight: 700; font-size: 150px; line-height: 1.1; text-shadow: 0 0 40px rgba(0,0,0,0.9); }
+  .overlay .big span { display: inline-block; }
+  .overlay .tag { display: inline-block; margin-top: 18px; padding: 10px 34px; border: 3px solid var(--accent); border-radius: 40px;
+    color: var(--accent); font-weight: 700; font-size: 44px; background: rgba(12,14,17,0.8); letter-spacing: 0.12em; }
+
+  #grain { position: absolute; inset: -200px; pointer-events: none; opacity: 0.07; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='300' height='300' filter='url(%23n)'/></svg>"); }
+</style>
+</head>
+<body>
+<div id="stage"><div id="camera"></div><div id="grain"></div></div>
+<script src="node_modules/gsap/dist/gsap.min.js"></script>
+<script>
+const PROFILE = window.PROFILE || {};
+// video size (profile.json "format", or a video's own script.json "format"); DW is the layout width
+const FMT = PROFILE.format || { width: 1080, height: 1920 };
+const DW = Math.round(1920 * FMT.width / FMT.height);
+document.documentElement.style.setProperty("--fw", FMT.width + "px");
+document.documentElement.style.setProperty("--fh", FMT.height + "px");
+document.documentElement.style.setProperty("--dw", DW + "px");
+document.documentElement.style.setProperty("--k", String(FMT.height / 1920));
+const FPS = (PROFILE.format && PROFILE.format.fps) || 30, F = 1 / FPS;
+const EASE_IN = "expo.out";       // entrances: fast start, long settle
+const EASE_OUT = "power3.in";     // exits clear the way
+const ENTER = 12 * F, EXIT = 6 * F;
+
+// Line icons drawn on a 200x180 box; every shape gets stroke-drawn on entry.
+const ICONS = {
+  laptop: '<rect x="30" y="22" width="140" height="92" rx="10"/><path d="M12 140h176"/>',
+  phone: '<rect x="64" y="8" width="72" height="164" rx="14"/><path d="M90 150h20"/>',
+  browser: '<rect x="14" y="20" width="172" height="140" rx="14"/><path d="M14 56h172"/><path d="M36 38h2M54 38h2M72 38h2"/>',
+  trash: '<path d="M40 44h120"/><path d="M80 44V28h40v16"/><path d="M54 44l8 120h76l8-120"/><path d="M88 74v62M112 74v62"/>',
+  gear: '<circle cx="100" cy="90" r="28"/><path d="M100 22v22M100 136v22M32 90h22M146 90h22M52 42l16 16M132 122l16 16M52 138l16-16M132 58l16-16"/>',
+  bell: '<path d="M60 128V84a40 40 0 0 1 80 0v44l14 16H46z"/><path d="M86 160a14 14 0 0 0 28 0"/>',
+  chat: '<path d="M40 50h120a14 14 0 0 1 14 14v64a14 14 0 0 1-14 14H90l-34 26v-26H40a14 14 0 0 1-14-14V64a14 14 0 0 1 14-14z"/>',
+  clock: '<circle cx="100" cy="90" r="70"/><path d="M100 46v44l30 20"/>',
+  check: '<circle cx="100" cy="90" r="70"/><path d="M66 92l24 24 46-50"/>',
+  warning: '<path d="M100 18l84 148H16z"/><path d="M100 70v44M100 138v2"/>',
+  lock: '<rect x="44" y="78" width="112" height="88" rx="14"/><path d="M68 78V56a32 32 0 0 1 64 0v22"/>',
+  wifi: '<path d="M24 70a110 110 0 0 1 152 0"/><path d="M50 100a72 72 0 0 1 100 0"/><path d="M76 130a34 34 0 0 1 48 0"/><path d="M100 156v2"/>',
+  folder: '<path d="M16 40h60l16 18h92v102H16z"/>',
+  bolt: '<path d="M112 10L40 104h52l-8 66 76-98h-54z"/>',
+  search: '<circle cx="86" cy="80" r="52"/><path d="M124 118l50 50"/>',
+  cpu: '<rect x="46" y="36" width="108" height="108" rx="14"/><rect x="74" y="64" width="52" height="52" rx="6"/><path d="M76 36V14M124 36V14M76 144v22M124 144v22M46 66H24M46 114H24M154 66h22M154 114h22"/>',
+  ram: '<rect x="14" y="52" width="172" height="62" rx="8"/><path d="M40 72v22M72 72v22M104 72v22M136 72v22M160 72v22M30 114v18M60 114v18M90 114v18M120 114v18M150 114v18"/>',
+  doc: '<path d="M52 14h64l36 36v116H52z"/><path d="M116 14v36h36M74 88h56M74 116h56M74 144h36"/>',
+  gamepad: '<path d="M54 52h92a40 40 0 0 1 38 52l-12 40a22 22 0 0 1-36 8l-20-20H84l-20 20a22 22 0 0 1-36-8l-12-40a40 40 0 0 1 38-52z"/><path d="M62 82v32M46 98h32M134 88v2M150 104v2"/>',
+  film: '<rect x="20" y="40" width="160" height="100" rx="12"/><path d="M84 68l42 22-42 22z"/>',
+  spark: '<path d="M100 14l18 50 50 18-50 18-18 50-18-50-50-18 50-18z"/><path d="M162 22v28M148 36h28"/>',
+  fan: '<circle cx="100" cy="90" r="74"/><path d="M100 90c-8-30-2-50 18-58M100 90c30-4 48 8 52 30M100 90c-20 18-44 22-60 6"/>',
+};
+const TICK = '<svg viewBox="0 0 48 48"><path pathLength="1" d="M8 25l10 10 22-22"/></svg>';
+
+const tl = gsap.timeline({ paused: true });
+const renderers = [];   // values gsap tweens that need text written back after each seek
+
+function el(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html != null) e.innerHTML = html;
+  return e;
+}
+
+// Text with [accent] markup -> HTML with the accent part highlighted.
+function markup(s) {
+  return s.replace(/\[([^\]]+)\]/g, '<span class="hl">$1</span>');
+}
+
+// Time the nth occurrence of text is spoken in this line; falls back to a beat into the line.
+function cue(line, text, nth = 0) {
+  let idx = -1;
+  for (let k = 0; k <= nth; k++) {
+    idx = text ? line.say.indexOf(text, idx + 1) : -1;
+    if (idx < 0) break;
+  }
+  return idx >= 0 ? line.charT[idx] : line.start + 0.4;
+}
+
+// Sound cues, read by render.mjs and synthesised by sfx.py.
+const SFX = [];
+function sfx(kind, t, gain = 1) { SFX.push({ kind, t: Math.max(0, t), gain }); }
+
+function icon(name, size, top) {
+  const svg = el("div", "", `<svg class="icon" viewBox="0 0 200 180" width="${size}" style="top:${top}px;margin-left:${-size / 2}px">${ICONS[name] || ICONS.laptop}</svg>`).firstChild;
+  svg.querySelectorAll("rect,path,circle").forEach(p => p.setAttribute("pathLength", 1));
+  return svg;
+}
+
+function drawOn(svg, t) {
+  const parts = svg.querySelectorAll("rect,path,circle");
+  tl.fromTo(parts, { strokeDasharray: 1, strokeDashoffset: 1 },
+    { strokeDashoffset: 0, duration: 0.55, ease: "power2.inOut", stagger: 0.08 }, t);
+  tl.fromTo(svg, { y: 30, scale: 0.92 }, { y: 0, scale: 1, duration: ENTER * 1.4, ease: EASE_IN }, t);
+}
+
+// Caption: words pop in on the line start, the [accent] part lands on its spoken word.
+function caption(scene, line, top) {
+  const cap = el("div", "caption");
+  cap.style.top = top + "px";
+  const seg = new Intl.Segmenter("th", { granularity: "word" });
+  const base = [], accent = [];
+  line.caption.split(/(\[[^\]]+\])/).filter(Boolean).forEach(part => {
+    const isAccent = part.startsWith("[");
+    const text = isAccent ? part.slice(1, -1) : part;
+    const host = isAccent ? el("span", "accent") : cap;
+    if (isAccent) cap.appendChild(host);
+    for (const { segment } of seg.segment(text)) {
+      const w = el("span", "w");
+      w.textContent = segment;
+      host.appendChild(w);
+      (isAccent ? accent : base).push(w);
+    }
+  });
+  scene.appendChild(cap);
+  // keep every caption on one line: shrink the type until it fits the safe width
+  const room = DW - 2 * 96, need = cap.scrollWidth;
+  if (need > room) cap.style.fontSize = Math.floor(132 * room / need) + "px";
+  const t0 = line.start + 2 * F;
+  tl.fromTo(base, { y: 70, opacity: 0 }, { y: 0, opacity: 1, duration: ENTER, ease: EASE_IN, stagger: 2 * F }, t0);
+  const accentText = (line.caption.match(/\[([^\]]+)\]/) || [])[1] || "";
+  const ta = Math.max(t0 + 4 * F, cue(line, line.accentCue || accentText) - F);
+  tl.fromTo(accent, { y: 70, opacity: 0, scale: 0.8 },
+    { y: 0, opacity: 1, scale: 1, duration: ENTER, ease: "back.out(1.6)", stagger: 2 * F }, ta);
+  const acc = cap.querySelector(".accent");
+  if (acc) {
+    // the accent opens its own space, so the base words stay centred until it arrives
+    const w = acc.getBoundingClientRect().width;
+    tl.fromTo(acc, { width: 0 }, { width: w, duration: ENTER, ease: EASE_IN }, ta - 2 * F);
+    // glow blooms on the impact frame and settles to a resting level
+    tl.fromTo(acc, { textShadow: `0 0 0px ${glow(0)}` },
+      { textShadow: `0 0 42px ${glow(0.75)}`, duration: 3 * F, ease: "power2.out" }, ta + 2 * F);
+    tl.to(acc, { textShadow: `0 0 16px ${glow(0.28)}`, duration: 9 * F, ease: "power2.inOut" }, ta + 5 * F);
+    punch(ta + 2 * F);
+    sfx("pop", ta + 2 * F);
+  }
+  return cap;
+}
+
+// The accent colour at a given alpha, as rgba() so gsap can tween it.
+function glow(a) {
+  const hex = ((PROFILE.colors || {}).accent || "#ffd23f").replace("#", "");
+  const n = parseInt(hex.length === 3 ? hex.replace(/./g, "$&$&") : hex, 16);
+  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+
+// Short virtual-camera push on a stressed word.
+function punch(t) {
+  tl.to("#camera", { scale: "+=0.025", duration: 4 * F, ease: "power2.out" }, t);
+  tl.to("#camera", { scale: "-=0.025", duration: 14 * F, ease: "power2.inOut" }, t + 4 * F);
+}
+
+function typeLabel(scene, text, top, t) {
+  const node = el("div", "label mono");
+  node.style.top = top + "px";
+  scene.appendChild(node);
+  const o = { n: 0 };
+  tl.to(o, { n: text.length, duration: Math.min(0.5, text.length * F), ease: "none" }, t);
+  renderers.push(() => { node.textContent = text.slice(0, Math.round(o.n)); });
+}
+
+// Switch an element's class (and optionally text) at time t; seeking back restores it.
+function flip(node, cls, text, t) {
+  const o = { on: 0 }, cls0 = node.className, text0 = node.textContent;
+  tl.set(o, { on: 1 }, t);
+  renderers.push(() => {
+    node.className = o.on ? cls : cls0;
+    if (text != null) node.textContent = o.on ? text : text0;
+  });
+}
+
+// A vertical stack of cards that rise in one after another.
+function stack(scene, line, rows, top, at) {
+  const box = el("div", "stack");
+  box.style.top = top + "px";
+  rows.forEach(html => box.appendChild(el("div", "card", html)));
+  scene.appendChild(box);
+  tl.fromTo(box.children, { y: 90, opacity: 0 },
+    { y: 0, opacity: 1, duration: ENTER, ease: EASE_IN, stagger: 3 * F }, at);
+  rows.forEach((r, i) => sfx("pop", at + (2 + 3 * i) * F, 0.35));
+  return [...box.children];
+}
+
+// Video scenes: swap the frame image to match the timeline; seekTo waits for it to decode.
+const PENDING = [];
+function frameUrl(fr, i) { return fr.base + String(i + 1).padStart(5, "0") + ".jpg"; }
+function playFrames(img, line, s) {
+  const fr = s.frames, delay = s.delay || 0;
+  let shown = 0;
+  renderers.push(() => {
+    const t = tl.time();
+    if (t < line.start - 0.5 || t > line.end + 0.5) return;
+    let i = Math.max(0, Math.floor((t - line.start - delay) * FPS));
+    i = s.loop === false ? Math.min(i, fr.count - 1) : i % fr.count;
+    if (i === shown) return;
+    shown = i;
+    img.src = frameUrl(fr, i);
+    PENDING.push(img.decode().catch(() => {}));
+  });
+}
+
+// Gold star badge: the star bounces in with a spin, sparks burst, the count rolls up.
+const STAR_PATH = "M75 6l20.6 44.2 48.4 5.5-36 33 9.8 47.7L75 112.6 32.2 136.4 42 88.7 6 55.7l48.4-5.5z";
+function fmtCount(v) {
+  if (v >= 1e6) return (v / 1e6).toFixed(v < 1e7 ? 1 : 0).replace(/\.0$/, "") + "M";
+  if (v >= 1e3) return (v / 1e3).toFixed(v < 1e4 ? 1 : 0).replace(/\.0$/, "") + "k";
+  return String(Math.round(v));
+}
+function starBadge(scene, line, st, top) {
+  const row = el("div", "stars");
+  row.style.top = top + "px";
+  row.innerHTML = `<div style="position:relative;width:150px;height:150px">
+    <svg class="star" viewBox="0 0 150 150"><defs><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff1a8"/><stop offset="0.45" stop-color="#ffcf4a"/><stop offset="1" stop-color="#f29a12"/></linearGradient></defs>
+      <path d="${STAR_PATH}" fill="url(#gold)" stroke="#fff6c8" stroke-width="4" stroke-linejoin="round"/></svg></div>
+    <span class="count">0</span>`;
+  scene.appendChild(row);
+  const holder = row.firstElementChild, star = holder.querySelector("svg"), count = row.querySelector(".count");
+  const t = st.cue ? cue(line, st.cue) : line.start + 0.5;
+  tl.fromTo(row, { opacity: 0 }, { opacity: 1, duration: 4 * F }, t - 10 * F);
+  // anticipation, then the star lands big and settles with a little bounce
+  tl.fromTo(star, { scale: 0, rotation: -90 }, { scale: 1.35, rotation: 12, duration: 9 * F, ease: "power3.out" }, t - 6 * F);
+  tl.to(star, { scale: 1, rotation: 0, duration: 12 * F, ease: "elastic.out(1, 0.45)" }, t + 3 * F);
+  tl.fromTo(star, { filter: "drop-shadow(0 0 0px rgba(255,200,60,0))" },
+    { filter: "drop-shadow(0 0 36px rgba(255,200,60,0.95))", duration: 4 * F, ease: "power2.out" }, t + 3 * F);
+  tl.to(star, { filter: "drop-shadow(0 0 14px rgba(255,200,60,0.5))", duration: 14 * F, ease: "power2.inOut" }, t + 7 * F);
+  // sparks fly out from the centre on the impact frame
+  for (let i = 0; i < 12; i++) {
+    const sp = el("div", "spark"), a = (i / 12) * Math.PI * 2, r = 120 + (i % 3) * 40;
+    holder.appendChild(sp);
+    tl.fromTo(sp, { x: 0, y: 0, opacity: 1, scale: 1.2 },
+      { x: Math.cos(a) * r, y: Math.sin(a) * r, opacity: 0, scale: 0.3, duration: 16 * F, ease: "power3.out" }, t + 3 * F);
+  }
+  // a gentle rock keeps the star alive afterwards
+  tl.to(star, { rotation: 8, duration: 0.9, ease: "sine.inOut", yoyo: true,
+    repeat: Math.max(1, Math.floor((line.end - t) / 0.9) - 2) }, t + 0.8);
+  const o = { v: 0 };
+  renderers.push(() => { count.textContent = fmtCount(o.v); });
+  tl.to(o, { v: st.value, duration: 1.0, ease: "power3.out" }, t);
+  tl.fromTo(count, { scale: 0.7 }, { scale: 1, duration: 10 * F, ease: "back.out(2)" }, t);
+  sfx("whoosh", t - 6 * F, 0.6);
+  sfx("hit", t + 3 * F, 0.9);
+  for (let k = 1; k <= 14; k++) sfx("tick", t + 1.0 * (1 - Math.cbrt(1 - k / 14)), 0.4);
+}
+
+// Card badge: a line icon that means the row ("cpu", "ram", "gamepad"...), or a plain dot.
+function rowBadge(r) {
+  return r.icon && ICONS[r.icon]
+    ? `<div class="app"><svg viewBox="0 0 200 180">${ICONS[r.icon]}</svg></div>`
+    : `<div class="app dot"></div>`;
+}
+
+// Line-art illustration: every stroke draws itself in, then parts react on their cues.
+//   highlights: [{ id, cue, effect: "pop" | "show" | "spin" | "flow", origin: [x, y] }]
+function artBlock(scene, line, s, top, width) {
+  // "story" too, so coloured character drawings (skin, top, limb...) render in art and title scenes
+  const wrap = el("div", "art story", uniqueRefs(s.svgText || ""));
+  Object.assign(wrap.style, { top: top + "px", width: width + "px", left: (DW / 2 - width / 2) + "px" });
+  wrap.style.setProperty("--ink", "#14161a");
+  scene.appendChild(wrap);
+  const svg = wrap.querySelector("svg");
+  if (!svg) return 0;
+  // a character drawing shows one mood and a closed mouth
+  svg.querySelectorAll("[id^='mood-']").forEach(m => { m.style.display = m.id === "mood-" + (s.mood || "normal") ? "" : "none"; });
+  const mo = svg.querySelector("#mouth-open");
+  if (mo) mo.style.display = "none";
+  const vb = svg.viewBox.baseVal;
+  const shapes = [...svg.querySelectorAll("path, rect, circle, line, polyline, ellipse")]
+    .filter(e => !e.closest(".dash") && !e.classList.contains("dash") && getComputedStyle(e).stroke !== "none");
+  shapes.forEach(e => e.setAttribute("pathLength", 1));
+  tl.fromTo(shapes, { strokeDasharray: 1, strokeDashoffset: 1 },
+    { strokeDashoffset: 0, duration: 0.5, ease: "power2.inOut", stagger: Math.min(0.03, 0.6 / shapes.length) }, line.start);
+  const fills = [...svg.querySelectorAll("text, .af, [fill]:not([fill=none])")].filter(e => e.tagName !== "svg");
+  tl.fromTo(fills, { opacity: 0 }, { opacity: (k, e) => +(e.getAttribute("opacity") || 1), duration: 8 * F, stagger: F }, line.start + 0.35);
+  tl.fromTo(wrap, { y: 40, scale: 0.96 }, { y: 0, scale: 1, duration: ENTER * 1.4, ease: EASE_IN }, line.start);
+  (s.highlights || []).forEach(h => {
+    const t = svg.querySelector("#" + h.id);
+    if (!t) return;
+    const tc = cue(line, h.cue || "");
+    const origin = h.origin ? { svgOrigin: h.origin.join(" ") } : { transformOrigin: "50% 50%" };
+    if (h.effect === "show" || h.effect === "flow") {
+      tl.set(t, { opacity: 0 }, line.start);
+      tl.fromTo(t, { opacity: 0, scale: 0.85, ...origin }, { opacity: 1, scale: 1, duration: 8 * F, ease: "back.out(2)" }, tc);
+      sfx("pop", tc, 0.8);
+    }
+    if (h.effect === "flow") {
+      const dash = t.querySelector(".dash") || (t.classList.contains("dash") ? t : null);
+      if (dash) tl.fromTo(dash, { strokeDashoffset: 0 }, { strokeDashoffset: 260, duration: Math.max(0.5, line.end - tc), ease: "none" }, tc);
+    }
+    if (h.effect === "spin") {
+      tl.to(t, { rotation: 720, duration: Math.max(0.5, line.end - tc), ease: "power1.in", ...origin }, tc);
+      sfx("whoosh", tc, 0.5);
+    }
+    if (h.effect === "pop" || !h.effect) {
+      tl.fromTo(t, { scale: 1, ...origin }, { scale: 1.1, duration: 4 * F, ease: "power2.out", yoyo: true, repeat: 1 }, tc);
+      tl.fromTo(t, { filter: "drop-shadow(0 0 0px rgba(0,0,0,0))" }, { filter: `drop-shadow(0 0 16px ${glow(0.9)})`, duration: 4 * F }, tc);
+      tl.to(t, { filter: `drop-shadow(0 0 8px ${glow(0.45)})`, duration: 12 * F }, tc + 4 * F);
+      sfx("pop", tc, 0.9);
+    }
+  });
+  return width * vb.height / vb.width;
+}
+
+// Light a card at its cue: anticipation, then the state change lands.
+function lightUp(card, t, extra) {
+  tl.to(card, { scale: 1.04, duration: 2 * F, ease: "power2.out" }, t);
+  flip(card, "card on", null, t + 2 * F);
+  tl.to(card, { scale: 1, duration: 8 * F, ease: "back.out(2)" }, t + 2 * F);
+  if (extra) extra(t + 2 * F);
+  sfx("click", t + 2 * F, 0.8);
+}
+
+// small filled icons for grid and podium scenes: a football (tinted by group), a gold trophy, a dot
+function unitIcon(kind, color, size) {
+  if (kind === "trophy") {
+    return `<svg viewBox="0 0 100 100" width="${size}" height="${size}"><defs><linearGradient id="tg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff1a8"/><stop offset="0.5" stop-color="#ffcf4a"/><stop offset="1" stop-color="#d98c10"/></linearGradient></defs>
+      <path d="M28 12h44v26a22 22 0 0 1-44 0z" fill="url(#tg)" stroke="#5a3d05" stroke-width="3"/>
+      <path d="M28 18H14q0 22 18 24M72 18h14q0 22-18 24" fill="none" stroke="#ffcf4a" stroke-width="6"/>
+      <path d="M44 60h12v14H44z" fill="url(#tg)"/><path d="M32 74h36l4 14H28z" fill="url(#tg)" stroke="#5a3d05" stroke-width="3"/></svg>`;
+  }
+  if (kind === "goldball") {
+    return `<svg viewBox="0 0 100 100" width="${size}" height="${size}"><defs><radialGradient id="gbi" cx="0.38" cy="0.32" r="0.75">
+      <stop offset="0" stop-color="#fff6c8"/><stop offset="0.45" stop-color="#ffcf4a"/><stop offset="1" stop-color="#b8740a"/></radialGradient></defs>
+      <circle cx="50" cy="44" r="36" fill="url(#gbi)" stroke="#5a3d05" stroke-width="3"/>
+      <path d="M50 30l12 9-5 14H43l-5-14z" fill="none" stroke="#8a5a08" stroke-width="3"/>
+      <path d="M36 84h28l4 10H32z" fill="#d4a52c" stroke="#5a3d05" stroke-width="3"/><path d="M46 78h8v6h-8z" fill="#d4a52c"/></svg>`;
+  }
+  const silver = id => `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.45" stop-color="#cfd5dd"/><stop offset="0.7" stop-color="#8f99a6"/><stop offset="1" stop-color="#e6eaef"/></linearGradient>`;
+  if (kind === "supercup") {  // squat silver cup with two big loop handles
+    return `<svg viewBox="0 0 100 100" width="${size}" height="${size}"><defs>${silver("sc")}</defs>
+      <path d="M14 26q-10 0-10 12t16 16M86 26q10 0 10 12T80 54" fill="none" stroke="url(#sc)" stroke-width="7"/>
+      <path d="M18 18h64q0 40-32 46Q18 58 18 18z" fill="url(#sc)" stroke="#4a525e" stroke-width="2.5"/>
+      <path d="M44 64h12v12H44z" fill="url(#sc)"/><path d="M30 76h40l4 12H26z" fill="url(#sc)" stroke="#4a525e" stroke-width="2.5"/>
+      <path d="M26 26q6 18 18 24" stroke="#fff" stroke-width="3" fill="none" opacity="0.8"/></svg>`;
+  }
+  if (kind === "schale") {  // the league's round silver plate ringed with green gems
+    return `<svg viewBox="0 0 100 100" width="${size}" height="${size}"><defs>${silver("sh")}</defs>
+      <circle cx="50" cy="50" r="44" fill="url(#sh)" stroke="#4a525e" stroke-width="2.5"/>
+      <circle cx="50" cy="50" r="30" fill="none" stroke="#8f99a6" stroke-width="3"/>
+      <circle cx="50" cy="50" r="17" fill="url(#sh)" stroke="#6b7480" stroke-width="2"/>
+      ${[...Array(12)].map((_, k) => { const a = k / 12 * 6.283; return `<circle cx="${50 + 37 * Math.cos(a)}" cy="${50 + 37 * Math.sin(a)}" r="3.6" fill="#1fa35a" stroke="#0c5a30" stroke-width="1"/>`; }).join("")}
+      <path d="M22 30q12-16 30-18" stroke="#fff" stroke-width="3" fill="none" opacity="0.8"/></svg>`;
+  }
+  if (kind === "pokal") {  // tall silver goblet on a wide stepped base
+    return `<svg viewBox="0 0 100 100" width="${size}" height="${size}"><defs>${silver("pk")}</defs>
+      <path d="M28 4h44q-2 30-22 38Q30 34 28 4z" fill="url(#pk)" stroke="#4a525e" stroke-width="2.5"/>
+      <path d="M30 14h40" stroke="#c9a227" stroke-width="4"/><circle cx="50" cy="24" r="4" fill="#1fa35a"/>
+      <path d="M46 42h8v26h-8z" fill="url(#pk)" stroke="#4a525e" stroke-width="2"/>
+      <path d="M36 68h28l4 8H32zM28 76h44l4 14H24z" fill="url(#pk)" stroke="#4a525e" stroke-width="2.5"/>
+      <path d="M34 8q2 18 12 26" stroke="#fff" stroke-width="3" fill="none" opacity="0.8"/></svg>`;
+  }
+  if (kind === "ucl") {  // the European cup: tall silver body with two huge ear handles
+    return `<svg viewBox="0 0 100 100" width="${size}" height="${size}"><defs>${silver("uc")}</defs>
+      <path d="M30 14Q4 10 6 34q2 22 26 28M70 14q26-4 24 20q-2 22-26 28" fill="none" stroke="url(#uc)" stroke-width="7"/>
+      <path d="M30 6h40q2 34-20 50Q28 40 30 6z" fill="url(#uc)" stroke="#4a525e" stroke-width="2.5"/>
+      <path d="M45 56h10v18H45z" fill="url(#uc)" stroke="#4a525e" stroke-width="2"/>
+      <path d="M32 74h36l6 18H26z" fill="url(#uc)" stroke="#4a525e" stroke-width="2.5"/>
+      <path d="M36 12q2 22 12 34" stroke="#fff" stroke-width="3" fill="none" opacity="0.8"/></svg>`;
+  }
+  if (kind === "cannon") {  // the league top scorer's cannon on a wooden carriage
+    return `<svg viewBox="0 0 100 100" width="${size}" height="${size}"><defs><linearGradient id="cn" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe9a8"/><stop offset="0.5" stop-color="#d9a52c"/><stop offset="1" stop-color="#8a5a08"/></linearGradient></defs>
+      <path d="M16 46L78 26q8-2 10 6l2 6q2 8-6 10L22 64q-8 2-10-6l-1-4q-1-6 5-8z" fill="url(#cn)" stroke="#5a3d05" stroke-width="3"/>
+      <ellipse cx="88" cy="35" rx="5" ry="9" fill="#2a2010" transform="rotate(-18 88 35)"/>
+      <path d="M30 56l4 18M60 46l6 24" stroke="#5a3d05" stroke-width="4"/>
+      <path d="M22 70h56v8H22z" fill="#6b3f1a" stroke="#2a1608" stroke-width="2"/>
+      <circle cx="32" cy="80" r="11" fill="#7a4a20" stroke="#2a1608" stroke-width="3"/><circle cx="68" cy="80" r="11" fill="#7a4a20" stroke="#2a1608" stroke-width="3"/>
+      <circle cx="32" cy="80" r="3" fill="#d9a52c"/><circle cx="68" cy="80" r="3" fill="#d9a52c"/></svg>`;
+  }
+  if (kind === "boot") {  // golden boot
+    return `<svg viewBox="0 0 100 100" width="${size}" height="${size}"><defs><linearGradient id="bt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff1a8"/><stop offset="0.5" stop-color="#ffcf4a"/><stop offset="1" stop-color="#b8740a"/></linearGradient></defs>
+      <path d="M30 14h22v34q10 6 30 10q12 4 12 16v6H12q-4-10 2-18q8-10 16-14z" fill="url(#bt)" stroke="#5a3d05" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M40 50l10 8M34 56l10 8" stroke="#5a3d05" stroke-width="3"/><path d="M18 80l-2 8M34 80v8M58 80v8M80 80l2 8" stroke="#5a3d05" stroke-width="5"/>
+      <path d="M12 86h84v6H12z" fill="#2a2010"/></svg>`;
+  }
+  if (kind === "dot") return `<svg viewBox="0 0 100 100" width="${size}" height="${size}"><circle cx="50" cy="50" r="40" fill="${color}"/></svg>`;
+  return `<svg viewBox="0 0 100 100" width="${size}" height="${size}"><circle cx="50" cy="50" r="44" fill="${color || "#f3f4f6"}" stroke="#0c0e11" stroke-width="5"/>
+    <path d="M50 34l15 11-6 18H41l-6-18z" fill="#0c0e11"/>
+    <path d="M50 34V8M65 45l24-8M59 63l15 20M41 63L26 83M35 45l-24-8" stroke="#0c0e11" stroke-width="4"/></svg>`;
+}
+
+// Gold and white paper confetti falling and tumbling through the line, deterministic per frame.
+function confetti(scene, line, n) {
+  const layer = el("div", "");
+  Object.assign(layer.style, { position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none", zIndex: 5 });
+  scene.appendChild(layer);
+  const bits = [];
+  for (let i = 0; i < n; i++) {
+    const r = k => { const v = Math.sin((i + 1) * 12.9898 * k) * 43758.5453; return v - Math.floor(v); };
+    const p = el("i", "");
+    Object.assign(p.style, { position: "absolute", left: 0, top: 0, width: (8 + r(1) * 14) + "px", height: (4 + r(2) * 8) + "px",
+      borderRadius: "2px", background: ["#ffd23f", "#f3e3a0", "#ffffff", "#d4a52c"][i % 4], opacity: 0.9 });
+    layer.appendChild(p);
+    bits.push({ p, x: r(3) * DW, y: r(4) * 2000 - 200, v: 160 + r(5) * 260, sway: 20 + r(6) * 50, ph: r(7) * 6.28, spin: 200 + r(8) * 500 });
+  }
+  renderers.push(() => {
+    const t = tl.time() - line.start + 2;
+    if (t < 1.5 || t > line.end - line.start + 3) return;
+    bits.forEach(b => {
+      const y = ((b.y + b.v * t) % 2100) - 100, x = b.x + Math.sin(t * 2 + b.ph) * b.sway;
+      b.p.style.transform = `translate(${x}px, ${y}px) rotate(${b.spin * t}deg) scaleX(${Math.cos(t * 3 + b.ph)})`;
+    });
+  });
+}
+
+// The same drawing can appear in several scenes; ids that are referenced (clip paths, gradients,
+// text paths) get a per-copy suffix so one copy never borrows another's definition. Ids looked
+// up by name (#mood-*, #mouth, highlight ids) are left alone.
+let refCopies = 0;
+function uniqueRefs(text) {
+  const n = ++refCopies;
+  const used = new Set([...text.matchAll(/(?:url\(#|href="#)([^)"]+)/g)].map(m => m[1]));
+  return text.replace(/(id="|url\(#|href="#)([^)"]+)/g, (all, pre, id) => (used.has(id) ? `${pre}${id}__${n}` : all));
+}
+
+// A character drawing standing with its feet at (cx, feetY), `height` px tall, in one mood.
+function standFigure(scene, svgText, cx, feetY, height, mood) {
+  const fig = el("div", "story", uniqueRefs(svgText)), svg = fig.querySelector("svg"), vb = svg.viewBox.baseVal;
+  const fw = height * vb.width / vb.height;
+  Object.assign(svg.style, { width: fw + "px", height: height + "px", filter: "drop-shadow(0 0 1.5px rgba(255,255,255,0.6))" });
+  svg.style.setProperty("--ink", "#14161a");
+  Object.assign(fig.style, { position: "absolute", left: (cx - fw / 2) + "px", top: (feetY - height) + "px", transformOrigin: "50% 100%" });
+  const moods = [...fig.querySelectorAll("[id^='mood-']")];
+  const want = mood || (moods.length ? moods[0].id.slice(5) : "");
+  moods.forEach(m => { m.style.display = m.id === "mood-" + want ? "" : "none"; });
+  const mo = fig.querySelector("#mouth-open"); if (mo) mo.style.display = "none";
+  scene.appendChild(fig);
+  return fig;
+}
+
+// ---- story mode ---------------------------------------------------------------------------
+
+// value of the latest [time, value] entry at or before t
+function latest(list, t) {
+  let v = list[0][1];
+  for (const [t0, x] of list) if (t0 <= t) v = x;
+  return v;
+}
+
+// mouth shape for a speaking puppet: flaps while syllables are being spoken, shut on pauses
+function mouthOpen(line, t) {
+  const ct = line.charT;
+  if (!ct || !ct.length || t < ct[0] || t > ct[ct.length - 1] + 0.12) return false;
+  let lo = 0, hi = ct.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (ct[m] <= t) lo = m; else hi = m - 1; }
+  if (t - ct[lo] > 0.2 || /[\s.,!?…]/.test(line.say[lo])) return false;
+  return Math.floor((t - ct[0]) / 0.09) % 2 === 0;
+}
+
+// parts of a drawing with class "flicker" stutter like a failing light
+function flickers(root) {
+  const els = [...root.querySelectorAll(".flicker")];
+  if (!els.length) return;
+  renderers.push(() => {
+    const f = Math.floor(tl.time() * FPS);
+    els.forEach((e, i) => {
+      const r = Math.abs(Math.sin((f + i * 31) * 12.9898) * 43758.5453) % 1;
+      e.style.opacity = r < 0.12 ? 0.25 : 1;
+    });
+  });
+}
+
+// A puppet from a drawing. Conventions inside its SVG (all optional):
+//   #mood-<name> groups: one is shown at a time ("normal", "shock", "scared", ...)
+//   #mouth / #mouth-open: swapped while this actor speaks (the line's "who", or scene.speaker)
+//   .eye elements blink; the whole figure breathes, and hops while it walks or runs.
+// Feet sit at the bottom centre of the viewBox, placed at (x, y) on the 1080x1920 frame.
+function makeActor(cam, line, s, c) {
+  const wrap = el("div", "actor"), pose = el("div", "pose", uniqueRefs(c.svgText));
+  wrap.appendChild(pose);
+  cam.appendChild(wrap);
+  const svg = pose.querySelector("svg"), vb = svg.viewBox.baseVal;
+  const k = c.scale || 1, w = vb.width * k, h = vb.height * k;
+  Object.assign(svg.style, { width: w + "px", height: h + "px" });
+  Object.assign(wrap.style, { left: (c.x - w / 2) + "px", top: (c.y - h) + "px", width: w + "px", height: h + "px", zIndex: c.z || 1 });
+  const moods = [...svg.querySelectorAll("[id^='mood-']")];
+  const mouthC = svg.querySelector("#mouth"), mouthO = svg.querySelector("#mouth-open");
+  const eyes = [...svg.querySelectorAll(".eye")];
+  const moodAt = [[-1, c.mood || "normal"]], faceAt = [[-1, c.face === "left" ? -1 : 1]];
+  const walks = [], growls = [];
+  const phase = ((c.x * 7 + c.y) % 97) / 97 * 6.28;
+  const speaks = (s.speaker || line.who) === c.id;
+  if (c.hidden) tl.set(wrap, { opacity: 0 }, line.start);
+  renderers.push(() => {
+    const t = tl.time();
+    if (t < line.start - 0.1 || t > line.end + 0.1) return;
+    const mood = latest(moodAt, t), face = latest(faceAt, t);
+    moods.forEach(m => { m.style.display = m.id === "mood-" + mood ? "" : "none"; });
+    let hop = 0;
+    for (const [t0, t1, run] of walks) {
+      if (t >= t0 && t <= t1) hop = -Math.abs(Math.sin(Math.PI * (t - t0) / (run ? 0.16 : 0.26))) * (run ? 26 : 12);
+    }
+    const breath = 1 + 0.012 * Math.sin(t * 2.6 + phase);
+    const sway = c.sway ? Math.sin(t * 1.7 + phase) * 3 : 0;
+    pose.style.transform = `translateY(${hop}px) rotate(${sway}deg) scale(${face}, ${breath})`;
+    const blink = (t + phase) % 3.1 < 4 * F ? 0.1 : 1;
+    eyes.forEach(e => { e.style.transform = `scaleY(${blink})`; });
+    if (mouthO) {
+      const open = (speaks && mouthOpen(line, t)) || growls.some(([a, b]) => t >= a && t <= b && Math.floor((t - a) / 0.12) % 2 === 0);
+      mouthO.style.display = open ? "" : "none";
+      if (mouthC) mouthC.style.display = open ? "none" : "";
+    }
+  });
+  const off = side => (side === "left" ? -(c.x + w) : DW - c.x + w);
+  const walk = (t0, t1, run) => {
+    walks.push([t0, t1, run]);
+    for (let t = t0 + 0.05; t < t1; t += run ? 0.16 : 0.26) sfx("step", t, run ? 0.7 : 0.45);
+  };
+  return {
+    act(a, t, dur) {
+      if (a.do === "enter") {
+        tl.set(wrap, { x: off(a.from || "left"), opacity: 1 }, line.start);
+        tl.to(wrap, { x: a.x != null ? a.x - c.x : 0, duration: dur, ease: "power1.out" }, t);
+        walk(t, t + dur, a.run);
+      } else if (a.do === "exit") {
+        tl.to(wrap, { x: off(a.to || "right"), duration: dur, ease: "power1.in" }, t);
+        walk(t, t + dur, a.run);
+      } else if (a.do === "move") {
+        tl.to(wrap, { x: a.x - c.x, duration: dur, ease: "power1.inOut" }, t);
+        walk(t, t + dur, a.run);
+      } else if (a.do === "jump") {
+        tl.to(wrap, { y: "-=110", duration: 0.2, ease: "power2.out" }, t);
+        tl.to(wrap, { y: "+=110", duration: 0.24, ease: "power2.in" }, t + 0.2);
+        sfx("pop", t, 0.6);
+      } else if (a.do === "shake") {
+        const n = Math.max(2, Math.round((a.dur || 0.5) / (2 * F)));
+        tl.to(wrap, { keyframes: [...Array(n)].map((_, i) => ({ x: `${i % 2 ? "-" : "+"}=${i ? 20 : 10}`, duration: 2 * F }))
+          .concat([{ x: `${n % 2 ? "-" : "+"}=10`, duration: 2 * F }]) }, t);
+      } else if (a.do === "mood") {
+        moodAt.push([t, a.to]);
+        moodAt.sort((p, q) => p[0] - q[0]);
+      } else if (a.do === "turn") {
+        faceAt.push([t, a.face === "left" ? -1 : 1]);
+        faceAt.sort((p, q) => p[0] - q[0]);
+      } else if (a.do === "show") {
+        tl.fromTo(wrap, { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 10 * F, ease: "back.out(1.8)" }, t);
+        sfx("pop", t, 0.7);
+      } else if (a.do === "hide") {
+        tl.to(wrap, { opacity: 0, duration: 6 * F }, t);
+      } else if (a.do === "growl") {
+        growls.push([t, t + (a.dur || 1)]);
+        sfx("growl", t, a.gain || 1);
+      }
+    },
+  };
+}
+
+// a big title over the shot (episode name, "to be continued")
+function storyOverlay(scene, line, o) {
+  const box = el("div", "overlay");
+  box.style.top = (o.top || 700) + "px";
+  const big = el("div", "big");
+  [...o.title].forEach(ch => big.appendChild(el("span", "", ch === " " ? "&nbsp;" : ch)));
+  box.appendChild(big);
+  scene.appendChild(box);
+  const fit = Math.min(150, Math.floor(150 * 960 / Math.max(960, big.scrollWidth)));
+  big.style.fontSize = fit + "px";
+  const t = o.cue ? cue(line, o.cue) : line.start + (o.at || 0);
+  tl.fromTo(big.children, { y: 120, opacity: 0, scale: 1.5 },
+    { y: 0, opacity: 1, scale: 1, duration: 10 * F, ease: "back.out(1.8)", stagger: 1.2 * F }, t);
+  sfx("hit", t + 4 * F, 0.9);
+  if (o.tag) {
+    const tag = el("div", "tag", o.tag);
+    box.appendChild(tag);
+    tl.fromTo(tag, { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: ENTER, ease: EASE_IN }, t + big.children.length * 1.2 * F + 4 * F);
+  }
+}
+
+// subtitle under the shot: speaker chip + the line's caption ([accent] pops on its cue)
+function subtitle(scene, line, s) {
+  if (!line.caption) return;
+  const who = ((window.TIMELINE || {}).cast || {})[line.who];
+  const box = el("div", "sub");
+  if (who && !who.narrator) box.appendChild(el("div", "who", who.name));
+  const say = el("div", "say" + (who && !who.narrator ? "" : " narr"), markup(line.caption));
+  box.appendChild(say);
+  scene.appendChild(box);
+  for (let fs = 62; say.getBoundingClientRect().height > 62 * 1.3 * 2 + 4 && fs > 40; fs -= 2) say.style.fontSize = fs + "px";
+  tl.fromTo(box, { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: ENTER, ease: EASE_IN }, line.start + 2 * F);
+  const hl = say.querySelector(".hl");
+  if (hl) {
+    const ta = cue(line, line.accentCue || hl.textContent);
+    tl.fromTo(hl, { scale: 1, textShadow: `0 0 0px ${glow(0)}` },
+      { scale: 1.15, textShadow: `0 0 30px ${glow(0.8)}`, duration: 4 * F, ease: "power2.out", yoyo: true, repeat: 1 }, ta);
+  }
+}
+
+const SCENES = {
+  // icon + caption: openers, single big ideas
+  hero(scene, line, s) {
+    const svg = icon(s.icon || "laptop", 380, 600);
+    scene.appendChild(svg);
+    drawOn(svg, line.start);
+    typeLabel(scene, s.label || "", 980, line.start + 6 * F);
+    caption(scene, line, 1060);
+  },
+
+  // rows with a value on the right; optional toggle flips values at a cue
+  cards(scene, line, s) {
+    typeLabel(scene, s.label || "", 520, line.start);
+    caption(scene, line, 600);
+    const cards = stack(scene, line, s.rows.map(r =>
+      `${rowBadge(r)}<div class="name">${r.name}</div><div class="val">${r.value || ""}</div>`),
+      900, line.start + 6 * F);
+    if (s.toggle) {
+      const t = cue(line, s.toggle.cue);
+      cards.forEach((c, i) => {
+        const v = c.querySelector(".val"), ti = t + i * 4 * F;
+        tl.to(v, { scale: 1.12, duration: 2 * F, ease: "power2.out" }, ti);
+        flip(v, "val off", s.toggle.to || "OFF", ti + 2 * F);
+        tl.to(v, { scale: 1, duration: 8 * F, ease: "back.out(2)" }, ti + 2 * F);
+        tl.to(c, { opacity: 0.55, duration: 8 * F, ease: "power2.out" }, ti + 2 * F);
+        sfx("click", ti + 2 * F, 0.8);
+      });
+    }
+  },
+
+  // checkboxes that tick when each item is spoken
+  checklist(scene, line, s) {
+    typeLabel(scene, s.label || "", 520, line.start);
+    caption(scene, line, 600);
+    const cards = stack(scene, line, s.items.map(it =>
+      `<div class="box">${TICK}</div><div class="name">${it.text}</div>`), 900, line.start + 6 * F);
+    cards.forEach((c, i) => {
+      const it = s.items[i];
+      if (it.check === false) return;
+      const path = c.querySelector(".box path");
+      tl.set(path, { strokeDasharray: 1, strokeDashoffset: 1 }, 0);
+      lightUp(c, cue(line, it.cue || it.text), t =>
+        tl.to(path, { strokeDashoffset: 0, duration: 6 * F, ease: "power2.out" }, t));
+    });
+  },
+
+  // numbered steps / a menu path; each step lights when it is spoken
+  steps(scene, line, s) {
+    typeLabel(scene, s.label || "", 470, line.start);
+    caption(scene, line, 550);
+    const cards = stack(scene, line, s.steps.map((st, i) =>
+      `<div class="step-n">${i + 1}</div><div class="name">${st.text}</div>`), 850, line.start + 6 * F);
+    cards.forEach((c, i) => lightUp(c, cue(line, s.steps[i].cue || s.steps[i].text)));
+  },
+
+  // keyboard shortcut; each key presses on its spoken word
+  keys(scene, line, s) {
+    typeLabel(scene, s.label || "", 700, line.start);
+    const row = el("div", "keys");
+    row.style.top = "800px";
+    // keycaps joined by "+" so the combo reads as one shortcut
+    const plus = [];
+    const caps = s.keys.map((k, i) => {
+      if (i) { const p = el("div", "plus", "+"); row.appendChild(p); plus.push(p); }
+      const c = el("div", "key", k.key);
+      row.appendChild(c);
+      return c;
+    });
+    if (s.keys.length > 3) row.classList.add("many");
+    scene.appendChild(row);
+    tl.fromTo(plus, { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 8 * F, ease: "back.out(2)", stagger: 3 * F }, line.start + 6 * F);
+    tl.fromTo(caps, { y: 80, opacity: 0, rotateX: 40 },
+      { y: 0, opacity: 1, rotateX: 0, duration: ENTER, ease: EASE_IN, stagger: 3 * F }, line.start + 2 * F);
+    caps.forEach((c, i) => {
+      const t = cue(line, s.keys[i].cue || s.keys[i].key);
+      tl.to(c, { y: 14, boxShadow: "0 2px 0 #07080a", duration: 3 * F, ease: "power3.out" }, t);
+      flip(c, "key down", null, t);
+      sfx("click", t);
+    });
+    caption(scene, line, 1120);
+  },
+
+  // a real number that rolls from one value to another
+  counter(scene, line, s) {
+    typeLabel(scene, s.label || "", 560, line.start);
+    const box = el("div", "counter", `<span class="num"></span><span class="unit mono">${s.unit || ""}</span>`);
+    box.style.top = "640px";
+    scene.appendChild(box);
+    const num = box.querySelector(".num");
+    const o = { v: s.from };
+    renderers.push(() => { num.textContent = Math.round(o.v); });
+    const bar = el("div", "bar", "<i></i>");
+    bar.style.top = "1040px";
+    scene.appendChild(bar);
+    tl.fromTo([box, bar], { y: 60, opacity: 0 }, { y: 0, opacity: 1, duration: ENTER, ease: EASE_IN, stagger: 3 * F }, line.start);
+    const t = cue(line, s.cue || "");
+    // the bar breathes while it waits, so the hold never freezes
+    tl.fromTo(bar.firstChild, { opacity: 1 }, { opacity: 0.55, duration: 0.4, ease: "sine.inOut", yoyo: true,
+      repeat: Math.max(0, Math.floor((t - line.start) / 0.4) - 1) }, line.start);
+    tl.to(o, { v: s.to, duration: 0.9, ease: "power3.out" }, t);
+    // the bar is full at the larger value, so it shrinks for a drop and grows for a rise
+    const big = Math.max(s.from, s.to) || 1;
+    tl.fromTo(bar.firstChild, { scaleX: Math.max(0.02, s.from / big) },
+      { scaleX: Math.max(0.02, s.to / big), duration: 0.9, ease: "power3.out", immediateRender: true }, t);
+    punch(t + 0.9);
+    // one tick per whole number the counter passes (power3.out inverted)
+    const steps = Math.min(40, Math.abs(s.from - s.to));
+    for (let k = 1; k <= steps; k++) sfx("tick", t + 0.9 * (1 - Math.cbrt(1 - k / steps)), 0.5);
+    sfx("hit", t + 0.9, 0.8);
+    caption(scene, line, 1180);
+  },
+
+  // two options side by side; the winner lights at the cue
+  compare(scene, line, s) {
+    typeLabel(scene, s.label || "", 520, line.start);
+    caption(scene, line, 600);
+    const row = el("div", "compare");
+    row.style.top = "880px";
+    const panels = [s.left, s.right].map(p => {
+      const d = el("div", "panel", `<div class="t">${p.title}</div><div class="v">${p.value}</div>`);
+      row.appendChild(d);
+      return d;
+    });
+    row.appendChild(el("div", "vs", "VS"));
+    scene.appendChild(row);
+    tl.fromTo(panels[0], { x: -120, opacity: 0 }, { x: 0, opacity: 1, duration: ENTER, ease: EASE_IN }, line.start + 6 * F);
+    tl.fromTo(panels[1], { x: 120, opacity: 0 }, { x: 0, opacity: 1, duration: ENTER, ease: EASE_IN }, line.start + 9 * F);
+    tl.fromTo(row.querySelector(".vs"), { scale: 0 }, { scale: 1, duration: 8 * F, ease: "back.out(2)" }, line.start + 14 * F);
+    sfx("whoosh", line.start + 5 * F, 0.5);
+    const win = panels[s.winner === "left" ? 0 : 1];
+    const t = cue(line, s.cue || "");
+    flip(win, "panel win", null, t);
+    tl.fromTo(win, { scale: 1 }, { scale: 1.05, duration: 4 * F, ease: "power2.out", yoyo: true, repeat: 1 }, t);
+    sfx("pop", t);
+  },
+
+  // a screenshot or picture in a framed panel: tall images scroll; focus points zoom in turn
+  image(scene, line, s) {
+    const BOX_W = 920, BOX_H = 820;
+    const size = IMAGE_SIZES[s.src] || { w: BOX_W, h: BOX_H };
+    const k = BOX_W / size.w, dh = size.h * k;
+    const frameH = Math.min(BOX_H, dh);
+    // centre frame + caption as one block, a little above the middle
+    const top = Math.max(380, Math.round((1920 - (frameH + 250)) / 2 - 110));
+    if (s.label) typeLabel(scene, s.label, top - 80, line.start);
+    const frame = el("div", "shot");
+    frame.style.top = top + "px";
+    frame.style.height = frameH + "px";
+    const img = el("img");
+    img.src = s.frames ? frameUrl(s.frames, 0) : (s.srcUrl || s.src);
+    img.style.width = BOX_W + "px";
+    frame.appendChild(img);
+    scene.appendChild(frame);
+    if (s.frames) playFrames(img, line, s);
+    tl.fromTo(frame, { y: 90, opacity: 0, scale: 0.94, rotateX: 8 },
+      { y: 0, opacity: 1, scale: 1, rotateX: 0, duration: ENTER * 1.3, ease: EASE_IN }, line.start);
+    const focuses = s.focus ? [].concat(s.focus) : [];
+    const times = focuses.map(f => cue(line, f.cue || ""));
+    const firstT = times.length ? Math.min(...times) : line.end;
+    // slow life before the first focus: a tall image scrolls, a short one grows around its centre.
+    // It ends before the focus starts, so the two never fight over the same transform.
+    const lead = Math.max(0.4, firstT - line.start - 0.3);
+    if (dh > frameH + 4) {
+      const scrollTo = focuses.length ? Math.min(dh - frameH, Math.max(0, focuses[0].y * dh - 40)) : dh - frameH;
+      tl.fromTo(img, { x: 0, y: 0, scale: 1 }, { y: -scrollTo, duration: lead, ease: "sine.inOut" }, line.start + 0.2);
+    } else {
+      tl.fromTo(img, { scale: 1, x: 0, y: 0 }, { scale: 1.05, x: -0.025 * BOX_W, y: -0.025 * dh, duration: lead, ease: "none" }, line.start);
+    }
+    let prevBox = null;
+    focuses.forEach((f, i) => {
+      // zoom so the region fills most of the frame, then outline it
+      const tf = times[i], rw = f.w * BOX_W, rh = f.h * dh;
+      const z = Math.min(2.6, Math.max(1, 0.82 * Math.min(BOX_W / rw, frameH / rh)));
+      const cx = (f.x + f.w / 2) * BOX_W, cy = (f.y + f.h / 2) * dh;
+      const x = Math.min(0, Math.max(BOX_W - BOX_W * z, BOX_W / 2 - cx * z));
+      const y = Math.min(0, Math.max(frameH - dh * z, frameH / 2 - cy * z));
+      if (prevBox) tl.to(prevBox, { opacity: 0, duration: 4 * F }, tf - 8 * F);
+      tl.to(img, { x, y, scale: z, duration: 14 * F, ease: "power3.inOut" }, tf - 6 * F);
+      const box = el("div", "focus");
+      Object.assign(box.style, { left: (f.x * BOX_W * z + x - 10) + "px", top: (f.y * dh * z + y - 10) + "px",
+        width: (rw * z + 20) + "px", height: (rh * z + 20) + "px" });
+      frame.appendChild(box);
+      tl.fromTo(box, { opacity: 0, scale: 1.08 }, { opacity: 1, scale: 1, duration: 8 * F, ease: "back.out(1.6)" }, tf + 8 * F);
+      sfx("pop", tf + 8 * F, 0.9);
+      prevBox = box;
+    });
+    caption(scene, line, top + frameH + 80);
+  },
+
+  // a GIF or video clip from the README or the user, in the same frame as image (focus works too)
+  video(scene, line, s) { SCENES.image(scene, line, s); },
+
+  // a drawn illustration (line-art SVG from the project) whose parts react on cue
+  art(scene, line, s) {
+    const width = s.width || 960;
+    const h = width * (s.aspect || 0.6);
+    const top = Math.max(360, Math.round((1920 - (h + 250)) / 2 - 110));
+    if (s.label) typeLabel(scene, s.label, top - 80, line.start);
+    const real = artBlock(scene, line, s, top, width);
+    caption(scene, line, top + (real || h) + 70);
+  },
+
+  // hook: a character drops in with squash and stretch; optional code lines collapse into one
+  character(scene, line, s) {
+    const size = s.size || 560;
+    const wrap = el("div", "char");
+    Object.assign(wrap.style, { width: size + "px", height: size + "px", left: (DW / 2 - size / 2) + "px", top: (s.collapse ? 300 : 420) + "px" });
+    const img = el("img");
+    img.src = s.srcUrl || s.src;
+    wrap.appendChild(img);
+    scene.appendChild(wrap);
+    // drop in, squash on landing, stretch back, settle
+    tl.fromTo(wrap, { y: -260, opacity: 0, scaleX: 0.9, scaleY: 1.1 },
+      { y: 0, opacity: 1, duration: 9 * F, ease: "power2.in" }, line.start);
+    tl.to(wrap, { scaleX: 1.14, scaleY: 0.84, duration: 3 * F, ease: "power2.out" }, line.start + 9 * F);
+    tl.to(wrap, { scaleX: 0.96, scaleY: 1.06, duration: 5 * F, ease: "power2.inOut" }, line.start + 12 * F);
+    tl.to(wrap, { scaleX: 1, scaleY: 1, duration: 8 * F, ease: "back.out(2)" }, line.start + 17 * F);
+    sfx("hit", line.start + 9 * F, 0.6);
+    // a slow, unimpressed head tilt keeps the hold alive
+    tl.to(wrap, { rotation: -4, duration: 1.2, ease: "sine.inOut", yoyo: true,
+      repeat: Math.max(1, Math.floor((line.end - line.start) / 1.2) - 1) }, line.start + 0.8);
+    let capTop = 1080;
+    if (s.collapse) {
+      const n = 9, box = el("div", "codelines");
+      box.style.top = "960px";
+      const bars = [];
+      for (let i = 0; i < n; i++) {
+        const b = el("i");
+        b.style.width = (38 + ((i * 37) % 55)) + "%";
+        b.style.top = i * 30 + "px";
+        box.appendChild(b);
+        bars.push(b);
+      }
+      scene.appendChild(box);
+      tl.fromTo(bars, { opacity: 0, x: -40 }, { opacity: 1, x: 0, duration: ENTER, ease: EASE_IN, stagger: 2 * F }, line.start + 0.3);
+      // at the cue everything folds into one bright line
+      const t = cue(line, s.collapse.cue || "");
+      tl.to(bars, { top: 4 * 30 + "px", opacity: i => (i === 4 ? 1 : 0), duration: 10 * F, ease: "power3.inOut",
+        stagger: { each: F, from: "edges" } }, t);
+      tl.to(bars[4], { width: "100%", backgroundColor: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
+        boxShadow: `0 0 24px ${glow(0.7)}`, duration: 8 * F, ease: "power2.out" }, t + 8 * F);
+      sfx("whoosh", t, 0.7);
+      sfx("pop", t + 9 * F, 1);
+      capTop = 1290;
+    }
+    if (line.caption) caption(scene, line, capTop);
+  },
+
+  // topic reveal: the name big, its picture, and a gold star badge with a rolling count
+  title(scene, line, s) {
+    // without a picture the name block sits nearer the middle of the frame
+    let y = s.src || s.svgText ? 260 : 600;
+    if (s.svgText) {
+      // a drawing above the name instead of a picture
+      const width = s.width || 860;
+      y = 300;
+      y += artBlock(scene, line, s, y, width) + 30;
+    } else if (s.src) {
+      const size = s.size || 440;
+      const wrap = el("div", "char");
+      Object.assign(wrap.style, { width: size + "px", height: size + "px", left: (DW / 2 - size / 2) + "px", top: y + "px" });
+      const img = el("img");
+      img.src = s.srcUrl || s.src;
+      wrap.appendChild(img);
+      scene.appendChild(wrap);
+      tl.fromTo(wrap, { scale: 0.4, opacity: 0, rotation: -12 }, { scale: 1, opacity: 1, rotation: 0, duration: 14 * F, ease: "back.out(1.7)" }, line.start);
+      tl.to(wrap, { y: -14, duration: 1.1, ease: "sine.inOut", yoyo: true,
+        repeat: Math.max(1, Math.floor((line.end - line.start) / 1.1) - 1) }, line.start + 0.6);
+      y += size + 30;
+    }
+    const name = el("div", "title-name");
+    name.style.top = y + "px";
+    name.textContent = s.title;
+    name.style.fontSize = "200px";  // measure at full size, then shrink to fit the safe width
+    scene.appendChild(name);
+    const fit = Math.min(200, Math.floor(200 * 900 / Math.max(900, name.scrollWidth)));
+    name.style.fontSize = fit + "px";
+    // the name slams in letter by letter
+    const letters = [...s.title].map(ch => el("span", "", ch === " " ? "&nbsp;" : ch));
+    name.textContent = "";
+    letters.forEach(sp => name.appendChild(sp));
+    const tn = s.titleCue ? cue(line, s.titleCue) : line.start + 6 * F;
+    tl.fromTo(letters, { y: 120, opacity: 0, scale: 1.4 },
+      { y: 0, opacity: 1, scale: 1, duration: 10 * F, ease: "back.out(1.8)", stagger: 1.5 * F }, tn);
+    tl.fromTo(name, { textShadow: `0 0 0px ${glow(0)}` },
+      { textShadow: `0 0 50px ${glow(0.55)}`, duration: 6 * F, yoyo: true, repeat: 1 }, tn + letters.length * 1.5 * F);
+    sfx("whoosh", tn - 3 * F, 0.8);
+    sfx("hit", tn + 4 * F, 0.7);
+    y += fit * 1.15 + 30;
+    if (s.label) { typeLabel(scene, s.label, y, tn + 8 * F); y += 70; }
+    if (s.stars) starBadge(scene, line, s.stars, y);
+  },
+
+  // one icon per unit (goals, trophies...), coloured by group; each group pops in on its cue
+  //   groups: [{ label, count, color, cue }], icon: "ball" | "trophy" | "dot", cols, total: true
+  grid(scene, line, s) {
+    typeLabel(scene, s.label || "", 470, line.start);
+    caption(scene, line, 550);
+    const cols = s.cols || 10, n = s.groups.reduce((a, g) => a + g.count, 0);
+    const size = Math.min(84, Math.floor(900 / cols) - 10), gap = Math.floor(size * 0.16);
+    const box = el("div", "");
+    const width = cols * size + (cols - 1) * gap;
+    Object.assign(box.style, { position: "absolute", left: (DW / 2 - width / 2) + "px", top: "800px", width: width + "px",
+      display: "flex", flexWrap: "wrap", gap: gap + "px" });
+    scene.appendChild(box);
+    const shown = [];
+    s.groups.forEach(g => {
+      const t0 = g.cue ? cue(line, g.cue) : line.start + 0.4;
+      const spread = Math.min(1.4, 0.06 * g.count);
+      for (let i = 0; i < g.count; i++) {
+        const cell = el("div", "", unitIcon(s.icon || "ball", g.color, size));
+        Object.assign(cell.style, { width: size + "px", height: size + "px" });
+        box.appendChild(cell);
+        const t = t0 + spread * i / Math.max(1, g.count - 1);
+        tl.fromTo(cell, { scale: 0, opacity: 0, rotation: -40 }, { scale: 1, opacity: 1, rotation: 0, duration: 6 * F, ease: "back.out(2.4)" }, t);
+        shown.push(t);
+        if (i % 3 === 0) sfx("tick", t, 0.5);
+      }
+    });
+    const rows = Math.ceil(n / cols);
+    let y = 800 + rows * (size + gap) + 40;
+    // legend: a dot, the group's name and its count
+    const legend = el("div", "");
+    Object.assign(legend.style, { position: "absolute", left: "90px", right: "90px", top: y + "px", display: "flex", flexWrap: "wrap",
+      justifyContent: "center", gap: "14px 40px", fontSize: "36px", color: "var(--muted)" });
+    s.groups.forEach(g => legend.appendChild(el("div", "", `<span style="display:inline-block;width:22px;height:22px;border-radius:50%;background:${g.color};margin-right:12px;vertical-align:-2px"></span>${g.label} <b style="color:var(--text)">${g.count}</b>`)));
+    scene.appendChild(legend);
+    tl.fromTo(legend, { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: ENTER, ease: EASE_IN }, line.start + 0.3);
+    if (s.total) {
+      const tot = el("div", "counter", `<span class="num" style="font-size:200px">0</span>`);
+      tot.style.top = (y + 110) + "px";
+      scene.appendChild(tot);
+      const num = tot.querySelector(".num");
+      renderers.push(() => { const t = tl.time(); num.textContent = shown.filter(x => x <= t).length; });
+      tl.fromTo(tot, { opacity: 0 }, { opacity: 1, duration: 4 * F }, Math.min(...shown));
+      sfx("hit", Math.max(...shown) + 6 * F, 0.7);
+    }
+  },
+
+  // bars of different heights (ages, a podium); icons stack on top on their cues; a figure can stand on one
+  //   bars: [{ label, h: 0-1, count, cue, win }], icon: "trophy" | "ball", svg (figure drawing) + figureOn (bar index)
+  podium(scene, line, s) {
+    typeLabel(scene, s.label || "", 470, line.start);
+    caption(scene, line, 550);
+    const nb = s.bars.length, bw = Math.min(240, Math.floor(860 / nb) - 30), base = 1460, maxH = 420;
+    const left0 = DW / 2 - (nb * bw + (nb - 1) * 30) / 2;
+    s.bars.forEach((b, i) => {
+      const h = Math.max(40, (b.h != null ? b.h : 0.5) * maxH), x = left0 + i * (bw + 30);
+      const bar = el("div", "");
+      Object.assign(bar.style, { position: "absolute", left: x + "px", top: (base - h) + "px", width: bw + "px", height: h + "px",
+        background: "linear-gradient(var(--surface), var(--bg))", border: "4px solid " + (b.win ? "var(--accent)" : "var(--line)"),
+        borderBottom: "none", borderRadius: "14px 14px 0 0", transformOrigin: "50% 100%" });
+      bar.appendChild(el("div", "mono", b.label));
+      const lab = bar.lastChild;
+      Object.assign(lab.style, { position: "absolute", left: 0, right: 0, top: "26px", textAlign: "center", fontSize: "34px",
+        color: b.win ? "var(--accent)" : "var(--muted)", fontWeight: 700, whiteSpace: "nowrap" });
+      scene.appendChild(bar);
+      // shrink the label until it fits on one line inside the bar
+      // measure the text itself, not the full-width box around it
+      lab.innerHTML = `<span>${lab.textContent}</span>`;
+      const span = lab.firstChild, room = bw - 20;
+      if (span.offsetWidth > room) lab.style.letterSpacing = "0.03em";
+      for (let fs = 34; span.offsetWidth > room && fs > 18; fs -= 1) lab.style.fontSize = fs + "px";
+      tl.fromTo(bar, { scaleY: 0 }, { scaleY: 1, duration: 12 * F, ease: "power3.out" }, line.start + 0.1 + i * 4 * F);
+      const t = b.cue ? cue(line, b.cue) : line.start + 0.6 + i * 0.2;
+      // icons: `count` of one kind, or `icons: [kind, ...]` for different awards on one bar
+      const kinds = b.icons || Array(b.count || 0).fill(b.icon || s.icon || "trophy");
+      kinds.forEach((kind, k) => {
+        const ic = el("div", "", unitIcon(kind, null, b.iconSize || 90));
+        // icons sit on the bar, or above the head of a figure standing on it
+        const above = (b.svg || s.figureOn === i) ? (b.height || 380) + 10 : 0;
+        const isz = b.iconSize || 90;
+        Object.assign(ic.style, { position: "absolute", width: isz + "px", height: isz + "px",
+          left: (x + bw / 2 - isz / 2 + (k - (kinds.length - 1) / 2) * isz * 0.78) + "px", top: (base - h - isz - 10 - above) + "px" });
+        scene.appendChild(ic);
+        const tk = (b.iconCues && b.iconCues[k]) ? cue(line, b.iconCues[k]) : t + k * 5 * F;
+        tl.fromTo(ic, { y: -160, opacity: 0, scale: 0.6 }, { y: 0, opacity: 1, scale: 1, duration: 10 * F, ease: "bounce.out" }, tk);
+        sfx("hit", tk + 6 * F, 0.6);
+      });
+      if (b.win) {
+        tl.fromTo(bar, { boxShadow: `0 0 0px ${glow(0)}` }, { boxShadow: `0 0 40px ${glow(0.6)}`, duration: 8 * F }, t);
+      }
+      // a figure on this bar: the bar's own drawing, or the scene's one on bar `figureOn`
+      const figText = b.svgText || (s.figureOn === i ? s.svgText : null);
+      if (figText) {
+        const fig = standFigure(scene, figText, x + bw / 2, base - h + 6, b.height || 380, b.mood || s.mood);
+        tl.fromTo(fig, { y: -260, opacity: 0 }, { y: 0, opacity: 1, duration: 12 * F, ease: "bounce.out" }, b.figureCue ? cue(line, b.figureCue) : t);
+        sfx("hit", (b.figureCue ? cue(line, b.figureCue) : t) + 8 * F, 0.8);
+      }
+    });
+  },
+
+  // a big moment: headline top-left (label + caption with [accent]); pair it with bg, figure, confetti.
+  //   optional flip: { from: "2001", to: "2026", cue, label, tag, top } — a flip clock that rolls on its cue
+  show(scene, line, s) {
+    const head = el("div", "");
+    Object.assign(head.style, { position: "absolute", left: "80px", right: "80px", top: (s.top || 250) + "px" });
+    if (s.label) {
+      head.appendChild(el("div", "mono", s.label));
+      Object.assign(head.lastChild.style, { fontSize: "30px", color: "var(--muted)", marginBottom: "18px" });
+    }
+    // Thai has no spaces, so the browser may break a word anywhere; lines break only where the caption
+    // says " / ", every line stays whole, and the type shrinks until the longest line fits
+    const big = el("div", "", (line.caption || "").split(" / ").map(t => `<div style="white-space:nowrap">${markup(t)}</div>`).join(""));
+    Object.assign(big.style, { fontWeight: 700, fontSize: (s.size || 100) + "px", lineHeight: 1.12, textShadow: "0 6px 30px rgba(0,0,0,0.8)" });
+    head.appendChild(big);
+    scene.appendChild(head);
+    const roomW = DW - 160;
+    for (let fs = s.size || 100; [...big.children].some(c => c.scrollWidth > roomW) && fs > 40; fs -= 2) big.style.fontSize = fs + "px";
+    tl.fromTo(head.children, { y: 50, opacity: 0 }, { y: 0, opacity: 1, duration: ENTER, ease: EASE_IN, stagger: 3 * F }, line.start + 2 * F);
+    // the accent keeps its colour and never breaks mid-word (Thai has no spaces to break on)
+    big.querySelectorAll(".hl").forEach(h => Object.assign(h.style, { color: "var(--accent)", display: "inline-block", whiteSpace: "nowrap" }));
+    const hl = big.querySelector(".hl");
+    if (hl) {
+      const ta = cue(line, line.accentCue || hl.textContent);
+      tl.fromTo(hl, { opacity: 0.25 }, { opacity: 1, duration: 4 * F }, ta);
+      tl.fromTo(hl, { textShadow: `0 0 0px ${glow(0)}` }, { textShadow: `0 0 36px ${glow(0.7)}`, duration: 6 * F, yoyo: true, repeat: 1 }, ta);
+      punch(ta + 2 * F);
+      sfx("pop", ta, 0.8);
+    }
+    if (s.flip) {
+      const f = s.flip, box = el("div", "");
+      Object.assign(box.style, { position: "absolute", left: 0, right: 0, top: (f.top || 760) + "px", textAlign: "center" });
+      if (f.label) {
+        box.appendChild(el("div", "mono", f.label));
+        Object.assign(box.lastChild.style, { fontSize: "28px", color: "var(--muted)", marginBottom: "16px" });
+      }
+      const row = el("div", "");
+      Object.assign(row.style, { display: "inline-flex", gap: "18px", padding: "22px", borderRadius: "28px", background: "rgba(12,14,17,0.72)", border: "3px solid var(--line)" });
+      box.appendChild(row);
+      const tf = f.cue ? cue(line, f.cue) : line.start + 1;
+      [...f.to].forEach((ch, i) => {
+        const cell = el("div", "");
+        Object.assign(cell.style, { width: "150px", height: "200px", borderRadius: "16px", background: "linear-gradient(#2a2e36 50%, #20242b 50%)",
+          display: "grid", placeItems: "center", fontWeight: 700, fontSize: "150px", color: "var(--text)" });
+        cell.textContent = (f.from || f.to)[i];
+        row.appendChild(cell);
+        if ((f.from || "")[i] !== ch) {
+          const t = tf + i * 4 * F;
+          tl.to(cell, { rotateX: 90, duration: 4 * F, ease: "power2.in" }, t);
+          flip(cell, "", ch, t + 4 * F);
+          tl.fromTo(cell, { rotateX: -90 }, { rotateX: 0, duration: 5 * F, ease: "back.out(2)", immediateRender: false }, t + 4 * F);
+          sfx("click", t + 4 * F, 0.8);
+        }
+      });
+      if (f.tag) {
+        const wrap = el("div", ""), tag = el("div", "", f.tag);
+        Object.assign(tag.style, { display: "inline-block", marginTop: "22px", padding: "10px 34px", borderRadius: "40px", fontWeight: 700, fontSize: "40px",
+          color: "var(--accent)", border: "3px solid var(--accent)", background: "rgba(12,14,17,0.8)" });
+        wrap.appendChild(tag);
+        box.appendChild(wrap);
+        tl.fromTo(tag, { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 8 * F, ease: "back.out(2)" }, tf + f.to.length * 4 * F + 6 * F);
+      }
+      scene.appendChild(box);
+      tl.fromTo(box, { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: ENTER, ease: EASE_IN }, line.start + 0.3);
+    }
+  },
+
+  // a story shot: background drawing, puppet actors with lip-sync, actions on cues, subtitle
+  story(scene, line, s) {
+    scene.classList.add("story");
+    const shake = el("div", "story-cam");   // screen shake lives here
+    const cam = el("div", "story-cam");     // zoom and pan live here
+    shake.appendChild(cam);
+    scene.appendChild(shake);
+    if (s.bgText) cam.appendChild(el("div", "story-bg", uniqueRefs(s.bgText)));
+    flickers(cam);
+    const actors = {};
+    (s.cast || []).forEach(c => { actors[c.id] = makeActor(cam, line, s, c); });
+    const flash = el("div", "story-flash");
+    scene.appendChild(flash);
+    scene.appendChild(el("div", "story-shade"));
+    const at = a => (a.cue ? cue(line, a.cue) : line.start + (a.at || 0));
+    (s.actions || []).forEach(a => {
+      const t = at(a), A = actors[a.who];
+      const dur = a.dur || 0.7;
+      if (a.do === "camera") {
+        const z = a.zoom || 1, px = a.x != null ? a.x : DW / 2, py = a.y != null ? a.y : 960;
+        const x = Math.min(0, Math.max(DW - DW * z, DW / 2 - px * z));
+        const y = Math.min(0, Math.max(1920 - 1920 * z, 960 - py * z));
+        tl.to(cam, { scale: z, x, y, duration: dur, ease: "power2.inOut" }, t);
+        if (z > 1.2) sfx("whoosh", t, 0.5);
+      } else if (a.do === "shakecam") {
+        const amp = a.amp || 18, n = Math.round((a.dur || 0.5) / (2 * F));
+        tl.to(shake, { keyframes: [...Array(n)].map((_, k) => ({ x: (k % 2 ? -1 : 1) * amp * (1 - k / n), y: ((k * 7) % 3 - 1) * amp * 0.5 * (1 - k / n), duration: 2 * F })).concat([{ x: 0, y: 0, duration: 2 * F }]) }, t);
+        sfx("hit", t, 0.8);
+      } else if (a.do === "flash") {
+        flash.style.background = a.color || "#ffffff";
+        tl.fromTo(flash, { opacity: 0.85 }, { opacity: 0, duration: a.dur || 0.35, ease: "power2.out" }, t);
+      } else if (a.do === "sfx") {
+        sfx(a.kind, t, a.gain || 1);
+      } else if (A) {
+        A.act(a, t, dur);
+      }
+    });
+    if (s.overlay) storyOverlay(scene, line, s.overlay);
+    subtitle(scene, line, s);
+  },
+
+  // closing call to action
+  cta(scene, line, s) {
+    const svg = icon(s.icon || "bell", 300, 600);
+    scene.appendChild(svg);
+    drawOn(svg, line.start);
+    // a bell rings while the closing line plays
+    if ((s.icon || "bell") === "bell") {
+      tl.to(svg, { rotation: 12, duration: 3 * F, ease: "sine.inOut", yoyo: true, repeat: 7, transformOrigin: "50% 10%" }, line.start + 0.6);
+    }
+    caption(scene, line, 980);
+    if (s.pill) {
+      const pill = el("div", "pill", `<span class="brace">{</span><span>${markup(s.pill)}</span><span class="brace">}</span>`);
+      pill.style.top = "1270px";
+      scene.appendChild(pill);
+      const t = cue(line, s.cue || "");
+      tl.fromTo(pill, { xPercent: -50, y: 60, opacity: 0, scale: 0.9 },
+        { xPercent: -50, y: 0, opacity: 1, scale: 1, duration: ENTER, ease: "back.out(1.4)" }, t - 2 * F);
+      sfx("pop", t, 0.8);
+    }
+  },
+};
+
+function applyProfile(p) {
+  const root = document.documentElement.style;
+  Object.entries(p.colors || {}).forEach(([k, v]) => root.setProperty("--" + k, v));
+  const font = p.font || "Kanit";
+  root.setProperty("--font", `"${font}"`);
+  // fonts come from @fontsource/<id> in node_modules: Thai + Latin, regular + bold
+  const id = font.toLowerCase().replace(/\s+/g, "-");
+  const faces = [];
+  for (const w of [400, 700]) {
+    faces.push(`@font-face{font-family:"${font}";font-weight:${w};src:url(node_modules/@fontsource/${id}/files/${id}-thai-${w}-normal.woff2);unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC}`);
+    faces.push(`@font-face{font-family:"${font}";font-weight:${w};src:url(node_modules/@fontsource/${id}/files/${id}-latin-${w}-normal.woff2)}`);
+  }
+  document.head.appendChild(el("style", "", faces.join("\n")));
+  return Promise.all([400, 700].flatMap(w => [
+    document.fonts.load(`${w} 100px "${font}"`, "ทดสอบ"),
+    document.fonts.load(`${w} 100px "${font}"`, "Test 123"),
+  ]));
+}
+
+function build(data) {
+  const cam = document.getElementById("camera");
+  // a video's own channel name (script.json "channel_name") wins over the profile's
+  const channel = data.channel_name || PROFILE.channel_name;
+  if (channel) {
+    const ch = el("div", "mono", `<span class="mark"><svg viewBox="0 0 100 100" width="28" height="28"><circle cx="50" cy="50" r="40" fill="none" stroke="#0c0e11" stroke-width="9"/><path d="M50 30l17 12-6 20H39l-6-20z" fill="#0c0e11"/></svg></span><span>${channel}</span>`);
+    ch.id = "channel";
+    document.getElementById("stage").appendChild(ch);
+  }
+  // slow continuous drift so no frame is ever frozen
+  tl.fromTo(cam, { scale: 1 }, { scale: 1.035, duration: data.total, ease: "none" }, 0);
+  data.lines.forEach((line, i) => {
+    const scene = el("div", "scene");
+    cam.appendChild(scene);
+    const story = line.scene.type === "story";
+    if (story && i) {
+      // story shots cut with a short dissolve, without a whoosh under the dialogue
+      tl.fromTo(scene, { opacity: 0 }, { opacity: 1, duration: 4 * F, ease: "none" }, line.start);
+    } else {
+      tl.set(scene, { opacity: 1 }, line.start);
+      // the whoosh peaks as the new scene lands
+      sfx("whoosh", line.start - 4 * F, i === 0 ? 0.6 : 1);
+    }
+    // any scene can sit on a full-frame drawing (stadium, stage...); oversized so drift never shows an edge
+    if (line.scene.bgText && !story) {
+      const back = el("div", "story backdrop", uniqueRefs(line.scene.bgText));
+      Object.assign(back.style, { position: "absolute", inset: "-60px" });
+      const svg = back.querySelector("svg");
+      if (svg) { svg.setAttribute("preserveAspectRatio", "xMidYMid slice"); Object.assign(svg.style, { width: "100%", height: "100%" }); }
+      scene.appendChild(back);
+      flickers(back);
+      tl.fromTo(back, { scale: 1.06 }, { scale: 1, duration: line.end - line.start, ease: "none" }, line.start);
+    }
+    if (line.scene.confetti) confetti(scene, line, line.scene.confetti === true ? 90 : line.scene.confetti);
+    const make = SCENES[line.scene.type];
+    if (!make) throw new Error(`unknown scene type "${line.scene.type}" on line ${i + 1}`);
+    make(scene, line, line.scene);
+    // optional character standing in any scene: figure { svg, x, y (feet), height, mood, from: "left"|"right", cue }
+    for (const fg of [].concat(line.scene.figure || [])) {
+      if (!fg.svgText) continue;
+      const fig = standFigure(scene, fg.svgText, fg.x != null ? fg.x : DW / 2, fg.y || 1560, fg.height || 520, fg.mood);
+      const tf = fg.cue ? cue(line, fg.cue) : line.start + 0.1;
+      const dx = fg.from === "right" ? 800 : fg.from === "left" ? -800 : 0;
+      tl.fromTo(fig, { x: dx, y: dx ? 0 : 80, opacity: dx ? 1 : 0 }, { x: 0, y: 0, opacity: 1, duration: 14 * F, ease: "power3.out" }, tf);
+      tl.to(fig, { y: -10, duration: 0.8, ease: "sine.inOut", yoyo: true, repeat: Math.max(1, Math.floor((line.end - tf) / 0.8) - 1) }, tf + 0.5);
+      if (dx) sfx("whoosh", tf, 0.6);
+    }
+    // hand adjustments from the studio: scene.tweaks { "<child index path>": { x, y, s, h } } moves,
+    // scales or (h) hides one part; CSS translate/scale stack with the animations' own transforms
+    // (GSAP writes translate/scale: none inline, so the adjustment is an !important rule)
+    for (const [path, tw] of Object.entries(line.scene.tweaks || {})) {
+      let node = scene;
+      for (const k of path.split("/")) node = node && node.children[+k];
+      if (!node) continue;
+      const id = `${i}-${path.replace(/\//g, "_")}`;
+      node.setAttribute("data-tweak", id);
+      document.head.appendChild(el("style", "", `[data-tweak="${id}"]{translate:${tw.x || 0}px ${tw.y || 0}px !important;scale:${tw.s || 1} !important${tw.h ? ";opacity:0 !important" : ""}}`));
+    }
+    if (story) {
+      if (i < data.lines.length - 1) tl.set(scene, { opacity: 0 }, line.end + 4 * F);
+      return;
+    }
+    // per-scene parallax drift, then a short exit that hands over to the next line
+    tl.fromTo(scene, { y: 0 }, { y: -24, duration: line.end - line.start, ease: "none" }, line.start);
+    if (i < data.lines.length - 1) {
+      tl.to(scene, { opacity: 0, scale: 0.96, filter: "blur(6px)", duration: EXIT, ease: EASE_OUT }, line.end - EXIT);
+    }
+  });
+  tl.set({}, {}, data.total);
+  window.SFX_EVENTS = SFX.sort((a, b) => a.t - b.t);
+}
+
+window.seekTo = function (t, frame) {
+  tl.seek(t, false);
+  renderers.forEach(r => r());
+  const waits = PENDING.splice(0);
+  // grain shifts every frame, deterministically
+  const g = document.getElementById("grain");
+  g.style.transform = `translate(${(frame * 73) % 180 - 90}px, ${(frame * 151) % 180 - 90}px)`;
+  return Promise.all(waits);
+};
+
+// natural sizes of every image scene, measured before build() lays them out
+const IMAGE_SIZES = {};
+function loadImages(data) {
+  return Promise.all(data.lines.filter(l => l.scene.src).map(l => new Promise(res => {
+    const im = new Image();
+    im.onload = () => { IMAGE_SIZES[l.scene.src] = { w: im.naturalWidth, h: im.naturalHeight }; res(); };
+    im.onerror = () => { console.error("image failed to load: " + l.scene.src); res(); };
+    if (l.scene.frames) { IMAGE_SIZES[l.scene.src] = { w: l.scene.frames.w, h: l.scene.frames.h }; return res(); }
+    im.src = l.scene.srcUrl || l.scene.src;
+  })));
+}
+
+// build after fonts and images load so measured sizes are final
+window.READY = applyProfile(PROFILE)
+  .then(() => Promise.all([document.fonts.ready, loadImages(window.TIMELINE)]))
+  .then(() => { build(window.TIMELINE); return true; });
+</script>
+</body>
+</html>

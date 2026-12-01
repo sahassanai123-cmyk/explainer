@@ -1,0 +1,69 @@
+{
+ "name": "docu-scenes",
+ "style": "documentary",
+ "channel_handle": "@BehindThePitch",
+ "formats": [
+  {
+   "width": 1080,
+   "height": 1920
+  },
+  {
+   "width": 1920,
+   "height": 1080
+  }
+ ],
+ "lines": [
+  {
+   "say": "ภาพแนวตั้งของผู้จัดการทีม",
+   "scene": {
+    "type": "photo",
+    "media": "media/portrait.jpg",
+    "focus": {
+     "x": 0.5,
+     "y": 0.2
+    }
+   }
+  },
+  {
+   "say": "ภาพแนวนอนพร้อมป้ายชื่อ",
+   "scene": {
+    "type": "photo",
+    "media": "media/wide.jpg",
+    "label": "เดวิด มอยส์",
+    "role": "ผู้จัดการทีม 2013–2014"
+   }
+  },
+  {
+   "say": "คลิปสั้นจากเกม",
+   "scene": {
+    "type": "clip",
+    "media": "media/clip.mp4",
+    "start": 0,
+    "end": 2
+   }
+  },
+  {
+   "say": "ภาพเต็มจอเปิดเรื่อง",
+   "scene": {
+    "type": "full",
+    "media": "media/wide.jpg",
+    "label": "โอลด์ แทรฟฟอร์ด"
+   }
+  },
+  {
+   "say": "ฉากนี้ยังหาภาพไม่ได้",
+   "scene": {
+    "type": "photo",
+    "media": null,
+    "missing": "รูปเดวิด มอยส์ ข้างสนาม ปี 2013"
+   }
+  },
+  {
+   "say": "ไฟล์ภาพเสีย",
+   "scene": {
+    "type": "photo",
+    "media": "media/nope.jpg"
+   }
+  }
+ ]
+}

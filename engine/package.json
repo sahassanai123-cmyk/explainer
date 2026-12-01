@@ -1,0 +1,11 @@
+{
+  "name": "explainer-engine",
+  "private": true,
+  "description": "Renders /explainer videos: HTML + GSAP scenes, frame by frame, muxed with ffmpeg.",
+  "type": "commonjs",
+  "dependencies": {
+    "@fontsource/kanit": "^5.3.0",
+    "gsap": "^3.15.0",
+    "playwright-core": "^1.64.1"
+  }
+}

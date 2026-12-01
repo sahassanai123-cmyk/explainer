@@ -1,0 +1,119 @@
+{
+ "name": "docu-story",
+ "style": "documentary",
+ "channel_handle": "@BehindThePitch",
+ "formats": [
+  {
+   "width": 1080,
+   "height": 1920
+  },
+  {
+   "width": 1920,
+   "height": 1080
+  }
+ ],
+ "lines": [
+  {
+   "say": "ชายคนนี้คือ เดวิด มอยส์",
+   "scene": {
+    "type": "person",
+    "media": "media/person-cut.png",
+    "name": "เดวิด มอยส์",
+    "role": "ผู้จัดการทีม 2013–2014",
+    "cue": "เดวิด มอยส์"
+   }
+  },
+  {
+   "say": "เขาพูดประโยคนี้ในวันแรก",
+   "scene": {
+    "type": "quote",
+    "text": "ผมไม่ได้มาที่นี่เพื่อเป็นอันดับสอง ผมมาเพื่อคว้าแชมป์ทุกรายก",
+    "en": "\"I am not here to be second.\"",
+    "by": "โชเซ่ มูรินโญ่ · 2016",
+    "media": "media/bg.jpg"
+   }
+  },
+  {
+   "say": "แมนยูจ่ายไปสามสิบล้านยูโร",
+   "scene": {
+    "type": "number",
+    "value": "30",
+    "label": "ล้านยูโร",
+    "sub": "ค่าตัวสถิติสโมสร",
+    "media": "media/bg.jpg",
+    "cue": "สามสิบล้าน"
+   }
+  },
+  {
+   "say": "ทุกสโมสรใหญ่ต้องการตัวเขา",
+   "scene": {
+    "type": "around",
+    "media": "media/person-cut.png",
+    "items": [
+     {
+      "media": "media/logo0.png",
+      "label": "อาร์เซนอล"
+     },
+     {
+      "media": "media/logo1.png",
+      "label": "ลิเวอร์พูล"
+     },
+     {
+      "media": "media/logo2.png",
+      "label": "บาเยิร์น"
+     },
+     {
+      "media": "media/logo3.png",
+      "label": "เปแอสเช"
+     },
+     {
+      "media": "media/logo4.png",
+      "label": "เบนฟิกา"
+     },
+     {
+      "media": "media/logo5.png",
+      "label": "นิวคาสเซิล"
+     }
+    ]
+   }
+  },
+  {
+   "say": "ตารางคะแนนจบฤดูกาล",
+   "scene": {
+    "type": "table",
+    "title": "พรีเมียร์ลีก 2013–14",
+    "columns": [
+     "ทีม",
+     "แต้ม"
+    ],
+    "rows": [
+     [
+      "ลิเวอร์พูล",
+      "84"
+     ],
+     [
+      "เชลซี",
+      "82"
+     ],
+     [
+      "อาร์เซนอล",
+      "79"
+     ],
+     [
+      "เอฟเวอร์ตัน",
+      "72"
+     ],
+     [
+      "ท็อตแนม",
+      "69"
+     ],
+     [
+      "แมนยู",
+      "64"
+     ]
+    ],
+    "highlight": 5
+   }
+  }
+ ]
+}

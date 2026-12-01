@@ -1,0 +1,142 @@
+// Turn a project's script.json + a timeline into the data template.html builds from.
+// Shared by render.mjs (file URLs) and the studio preview (URLs on its own server).
+//   node prepare.mjs <project_dir> <timeline.json> <url_prefix> [WxH]   -> prints the data as JSON
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { ensureFfmpeg, probe } from "./tools.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import path from "node:path";
+
+const ENGINE = path.dirname(fileURLToPath(import.meta.url));
+
+export function loadProfile() {
+  return JSON.parse(readFileSync(path.join(ENGINE, "..", "profile.json"), "utf8"));
+}
+
+// The page a project is built with: real-photo documentaries have their own template.
+export function templateFor(script) {
+  return script.style === "documentary" ? "docu.html" : "template.html";
+}
+
+// Hand adjustments for one video size. A documentary is exported in several sizes, so its
+// scenes keep one set per size ("tweaks@1920x1080"); an explainer has a single "tweaks".
+export function tweaksFor(scene, width, height, docu) {
+  return (docu ? scene[`tweaks@${width}x${height}`] : scene.tweaks) || {};
+}
+
+// urlFor maps a file inside the project to the URL the page loads it from.
+// opts.format ({ width, height }) picks one of a documentary's sizes.
+export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).href, opts = {}) {
+  const profile = loadProfile();
+  const script0 = JSON.parse(readFileSync(path.join(project, "script.json"), "utf8"));
+  // the size: the caller's choice, else a documentary's first size, else the video's own
+  // (script.json "format": { width, height }), else the profile's
+  profile.format = { ...profile.format, ...(opts.format || (script0.formats || [])[0] || script0.format || {}) };
+  const FPS = profile.format.fps;
+  const BUILD = path.join(project, "build");
+  const script = JSON.parse(readFileSync(path.join(project, "script.json"), "utf8"));
+  const timeline = JSON.parse(readFileSync(timelinePath, "utf8"));
+  // Visuals come from script.json so they can change without regenerating the voice;
+  // timing comes from the timeline.
+  if (timeline.lines.length !== script.lines.length) {
+    throw new Error("script.json lines changed since the voice was made; run tts.py first");
+  }
+  timeline.lines = timeline.lines.map((l, i) => ({ ...script.lines[i], say: l.say, start: l.start, end: l.end, charT: l.charT }));
+  // speaker names for story subtitles
+  timeline.channel_name = script.channel_name;
+  // documentary: the @handle burned into every frame, and whether 16:9 shows subtitles
+  timeline.channel_handle = script.channel_handle || (profile.documentary || {}).channel_handle || null;
+  timeline.subtitles_16x9 = script.subtitles_16x9 !== false;
+  // how a documentary changes scenes: "tear" (paper ripped in two, the default) or "fade"
+  timeline.transition = script.transition || "tear";
+  // words a subtitle row must never split: proper names (studio.json "names") and the
+  // glossary's Thai readings, which the browser's word breaker does not know
+  const studio = existsSync(path.join(project, "studio.json")) ? JSON.parse(readFileSync(path.join(project, "studio.json"), "utf8")) : {};
+  timeline.keep_words = [...new Set([...(studio.names || []), ...Object.values(profile.say_glossary || {}), ...(script.keep_words || [])])]
+    .filter(w => typeof w === "string" && /[ก-๛]/.test(w)).sort((a, b) => b.length - a.length);
+  timeline.cast = Object.fromEntries(Object.entries(script.cast || {}).map(([k, v]) => [k, { name: v.name || k, narrator: !!v.narrator }]));
+  // image paths in script.json are relative to the project; the page needs URLs
+  for (const l of timeline.lines) {
+    if (l.scene.src) l.scene.srcUrl = urlFor(path.resolve(project, l.scene.src));
+  }
+  // documentary media (any field named "media", at any depth) gets its URL alongside
+  function mediaUrls(o) {
+    if (Array.isArray(o)) return o.forEach(mediaUrls);
+    if (!o || typeof o !== "object") return;
+    if (typeof o.media === "string") o.mediaUrl = urlFor(path.resolve(project, o.media));
+    Object.values(o).forEach(mediaUrls);
+  }
+  const docu = script.style === "documentary";
+  // media.py analyze: is a picture a close-up, and where is its subject (hand settings win)
+  const analysisFile = path.join(project, "media", "analysis.json");
+  const analysis = existsSync(analysisFile) ? JSON.parse(readFileSync(analysisFile, "utf8")) : {};
+  for (const l of timeline.lines) {
+    const a = analysis[l.scene.media];
+    if (a) {
+      if (l.scene.closeup === undefined) l.scene.closeup = !!a.closeup;
+      if (!l.scene.focus) l.scene.focus = { x: a.x, y: a.y };
+    }
+  }
+  for (const l of timeline.lines) {
+    mediaUrls(l.scene);
+    l.scene.tweaks = tweaksFor(l.scene, profile.format.width, profile.format.height, docu);
+  }
+
+  // Illustrations are inlined, so their parts can be animated by id.
+  // Every "svg" (scene drawing, story actor, podium figure, scene figure) and every "bg" anywhere in a
+  // scene gets its text alongside it as svgText / bgText.
+  function inlineDrawings(o) {
+    if (Array.isArray(o)) return o.forEach(inlineDrawings);
+    if (!o || typeof o !== "object") return;
+    if (typeof o.svg === "string") o.svgText = readFileSync(path.resolve(project, o.svg), "utf8");
+    if (typeof o.bg === "string" && /\.svg$/i.test(o.bg)) o.bgText = readFileSync(path.resolve(project, o.bg), "utf8");
+    Object.values(o).forEach(inlineDrawings);
+  }
+  for (const l of timeline.lines) inlineDrawings(l.scene);
+
+  // Video scenes play pre-extracted frames, so every rendered frame shows exactly the right one.
+  // Frames are cached in build/media/<hash>/ and reused while the source and trim are unchanged.
+  for (const l of timeline.lines) {
+    const s = l.scene;
+    // explainer "video" scenes, and documentary clip/full scenes whose media is a video
+    const clipFile = s.type === "video" ? s.src
+      : ["clip", "full", "number", "quote"].includes(s.type) && /\.(mp4|webm|mov|mkv|gif)$/i.test(s.media || "") ? s.media : null;
+    if (!clipFile || !existsSync(path.resolve(project, clipFile))) continue;
+    ensureFfmpeg();
+    const src = path.resolve(project, clipFile);
+    const speed = s.speed || 1;
+    const key = createHash("md5").update(JSON.stringify([clipFile, statSync(src).mtimeMs, s.start || 0, s.end || null, speed, FPS]))
+      .digest("hex").slice(0, 12);
+    const dir = path.join(BUILD, "media", key);
+    if (!existsSync(path.join(dir, "done"))) {
+      mkdirSync(dir, { recursive: true });
+      // trim as a filter: input-side -ss/-to are not honoured for every format (GIFs ignore -to)
+      const trim = `trim=start=${s.start || 0}${s.end ? `:end=${s.end}` : ""},setpts=PTS-STARTPTS`;
+      const args = ["-v", "error", "-y", "-i", src, "-vf",
+        `${trim},setpts=PTS/${speed},fps=${FPS},scale='min(1840,iw)':-2`, "-q:v", "3", path.join(dir, "%05d.jpg")];
+      const r = spawnSync("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
+      if (r.status !== 0) {
+        // a broken clip must not stop the preview: a documentary shows its missing-picture slot
+        if (s.type === "video") throw new Error(`could not read frames from ${clipFile}`);
+        console.error(`could not read frames from ${clipFile}`);
+        continue;
+      }
+      writeFileSync(path.join(dir, "done"), "");
+    }
+    const count = readdirSync(dir).filter(f => f.endsWith(".jpg")).length;
+    const { width, height } = probe(path.join(dir, "00001.jpg"));
+    s.frames = { base: urlFor(dir) + "/", count, w: width, h: height };
+  }
+  return { timeline, profile, script };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const project = realpathSync.native(path.resolve(process.argv[2]));
+  const prefix = process.argv[4];
+  const urlFor = f => prefix + path.relative(project, f).split(path.sep).map(encodeURIComponent).join("/");
+  // optional 5th argument: a documentary's size, e.g. 1920x1080
+  const [w, h] = (process.argv[5] || "").split("x").map(Number);
+  const { timeline, profile } = prepare(project, path.resolve(process.argv[3]), urlFor, w ? { format: { width: w, height: h } } : {});
+  process.stdout.write(JSON.stringify({ timeline, profile }));
+}

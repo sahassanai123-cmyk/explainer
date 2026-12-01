@@ -1,0 +1,338 @@
+"""Validate a project's script.json before spending credits or render time.
+
+    python check.py <project_dir>
+
+Errors (exit 1) are things that break the render or the sync; warnings are
+things worth fixing but not fatal.
+"""
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from common import load_profile, load_script
+
+SCENES = {
+    "hero": [], "cards": ["rows"], "checklist": ["items"], "steps": ["steps"],
+    "keys": ["keys"], "counter": ["from", "to", "cue"], "compare": ["left", "right", "cue"],
+    "cta": [], "image": ["src"], "character": ["src"], "title": ["title"], "video": ["src"], "art": ["svg"], "story": ["cast"],
+    "grid": ["groups"], "podium": ["bars"], "show": [],
+}
+NO_CAPTION = {"title"}  # scenes whose big text is their own, so a caption is optional
+ICONS = {"laptop", "phone", "browser", "trash", "gear", "bell", "chat", "clock", "check",
+         "warning", "lock", "wifi", "folder", "bolt", "search"}
+MAX_CAPTION = 16  # visible characters before the caption has to shrink
+LATIN = re.compile(r"[A-Za-z][A-Za-z0-9.+\-]*(?:\s+[A-Za-z][A-Za-z0-9.+\-]*)*")
+
+
+def latin_problems(say, glossary):
+    """English words left in a spoken line, each with a suggested Thai spelling."""
+    lower = {k.lower(): v for k, v in glossary.items()}
+    for m in LATIN.finditer(say):
+        phrase = m.group(0)
+        if phrase.lower() in lower:
+            yield phrase, lower[phrase.lower()]
+            continue
+        # fall back to word by word, so "Task Manager app" still gets help
+        parts = [lower.get(w.lower()) for w in phrase.split()]
+        hint = " ".join(p or "?" for p in parts) if any(parts) else None
+        yield phrase, hint
+
+
+def scene_cues(s):
+    """Every phrase the scene waits for, with a short description."""
+    t = s.get("type")
+    if t == "cards" and s.get("toggle"):
+        yield "toggle.cue", s["toggle"].get("cue", "")
+    if t == "checklist":
+        for i, it in enumerate(s.get("items", [])):
+            if it.get("check", True):
+                yield f"items[{i}]", it.get("cue") or it.get("text", "")
+    if t == "steps":
+        for i, st in enumerate(s.get("steps", [])):
+            yield f"steps[{i}]", st.get("cue") or st.get("text", "")
+    if t == "keys":
+        for i, k in enumerate(s.get("keys", [])):
+            yield f"keys[{i}]", k.get("cue") or k.get("key", "")
+    if t in ("counter", "compare"):
+        yield "cue", s.get("cue", "")
+    if t == "cta" and s.get("pill"):
+        yield "cue", s.get("cue", "")
+    if t in ("image", "video") and s.get("focus"):
+        for i, f in enumerate([s["focus"]] if isinstance(s["focus"], dict) else s["focus"]):
+            yield f"focus[{i}].cue", f.get("cue", "")
+    for i, h in enumerate(s.get("highlights", [])):
+        yield f"highlights[{i}]", h.get("cue", "")
+    if t == "character" and s.get("collapse"):
+        yield "collapse.cue", s["collapse"].get("cue", "")
+    if (s.get("flip") or {}).get("cue"):
+        yield "flip.cue", s["flip"]["cue"]
+    for f in [].__class__(s.get("figure") or []) if isinstance(s.get("figure"), list) else [s.get("figure") or {}]:
+        if f.get("cue"):
+            yield "figure.cue", f["cue"]
+    for key in ("groups", "bars"):
+        for i, g in enumerate(s.get(key, [])):
+            if g.get("cue"):
+                yield f"{key}[{i}].cue", g["cue"]
+    for i, a in enumerate(s.get("actions", [])):
+        if a.get("cue"):
+            yield f"actions[{i}].cue", a["cue"]
+    if (s.get("overlay") or {}).get("cue"):
+        yield "overlay.cue", s["overlay"]["cue"]
+    if t == "title":
+        if s.get("titleCue"):
+            yield "titleCue", s["titleCue"]
+        if s.get("stars"):
+            yield "stars.cue", s["stars"].get("cue", "")
+
+
+# Documentary videos (script.json "style": "documentary"): real photos and clips, both sizes.
+DOCU_SCENES = {
+    "photo": [], "clip": [], "full": [], "person": ["name"], "quote": ["text"],
+    "number": ["value", "label"], "around": ["items"], "table": ["rows"], "chapter": ["title"],
+}
+CLIP_SCENES = ("clip", "full", "number", "quote")  # scenes that can play a clip (number/quote: behind the text)
+DOCU_LIMITS = {"name": 24, "role": 32, "label": 28, "by": 32}
+DOCU_MAX_SEC = 180
+VIDEO = (".mp4", ".webm", ".mov", ".mkv", ".gif")
+
+
+def media_ok(path):
+    """A media file that exists and opens (pictures) or is not empty (clips)."""
+    if not path.is_file():
+        return False
+    if path.suffix.lower() in VIDEO:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
+                            "stream=nb_read_packets", "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+        return r.returncode == 0 and r.stdout.strip().split(",")[0].isdigit() and int(r.stdout.strip().split(",")[0]) > 0
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im.load()
+        return True
+    except Exception:
+        return False
+
+
+def media_size(path):
+    """(width, height) of a picture or the first video stream, or None."""
+    if path.suffix.lower() in VIDEO:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                            "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+        try:
+            w, h = r.stdout.split()[0].split(",")[:2]
+            return int(w), int(h)
+        except (ValueError, IndexError):
+            return None
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            return im.size
+    except Exception:
+        return None
+
+
+# the smallest source that still looks sharp where each scene shows it (blown up more than ~1.5x
+# it looks soft or blocky): full screen 16:9 needs 1280 wide, a cut-out stands ~1060 px tall,
+# a framed photo is ~870 px across
+SHARP = {"clip": ("w", 1280), "full": ("w", 1280), "person": ("h", 700), "photo": ("short", 580), "around": ("h", 350)}
+
+
+def check_documentary(project, profile, script):
+    errors, warnings = [], []
+    project = Path(project)
+    lines = script.get("lines", [])
+    src_file = project / "media" / "sources.json"
+    sources = json.loads(src_file.read_text(encoding="utf-8")) if src_file.is_file() else {}
+    cps = profile["tts"].get("chars_per_sec", 13)
+    prev_media, types = None, set()
+    for n, line in enumerate(lines, 1):
+        say, s = line.get("say", ""), line.get("scene", {})
+        where, t = f"line {n}", s.get("type")
+        if not say:
+            errors.append(f"{where}: needs say")
+        if profile.get("say_thai_only"):
+            for phrase, hint in latin_problems(say, profile.get("say_glossary", {})):
+                fix = f"write it as \"{hint}\"" if hint else "write how it sounds in Thai"
+                errors.append(f"{where}: say has English \"{phrase}\"; {fix}")
+        if t not in DOCU_SCENES:
+            errors.append(f"{where}: unknown scene type {t!r}; use one of {', '.join(DOCU_SCENES)}")
+            continue
+        types.add(t)
+        for field in DOCU_SCENES[t]:
+            if not s.get(field):
+                errors.append(f"{where}: {t} scene needs \"{field}\"")
+        # every picture: present, readable, and with a recorded source
+        holders = [s] + [it for it in s.get("items", []) if isinstance(it, dict)]
+        needs_media = t in ("photo", "clip", "full", "person", "around")
+        for h in holders:
+            if "media" not in h and not (h is s and needs_media):
+                continue
+            m = h.get("media")
+            if not m:
+                errors.append(f"{where}: no picture yet: {h.get('missing') or 'add one'}")
+            elif not media_ok(project / m):
+                errors.append(f"{where}: {m} is missing or not a readable picture")
+            elif Path(m).suffix.lower() in VIDEO and not (h is s and t in CLIP_SCENES):
+                errors.append(f"{where}: {m} is a clip; use a clip or full scene")
+            elif m not in sources:
+                errors.append(f"{where}: {m} has no source in media/sources.json")
+        for k, limit in DOCU_LIMITS.items():
+            v = s.get(k)
+            if isinstance(v, str) and len(v) > limit:
+                errors.append(f"{where}: {k} is {len(v)} characters; keep it to {limit}")
+        if t == "quote" and len(s.get("text", "")) > 60:
+            errors.append(f"{where}: quote text is {len(s['text'])} characters; keep it to 60")
+        for row in s.get("rows", []) if t == "table" else []:
+            for cell in row:
+                if len(str(cell)) > 16:
+                    errors.append(f"{where}: table cell is {len(str(cell))} characters; keep it to 16")
+        for it in s.get("items", []) if t == "around" else []:
+            if len(it.get("label", "")) > 16:
+                errors.append(f"{where}: around label is {len(it['label'])} characters; keep it to 16")
+        if s.get("cue") and s["cue"] not in say:
+            errors.append(f"{where}: cue \"{s['cue']}\" is not in say")
+        media = s.get("media")
+        if media and t in SHARP and media_ok(project / media):
+            size = media_size(project / media)
+            side, need = SHARP[t]
+            if size and {"w": size[0], "h": size[1], "short": min(size)}[side] < need:
+                warnings.append(f"{where}: {media} is only {size[0]}x{size[1]}; it will look blurry, find a bigger one")
+        if media and media == prev_media:
+            warnings.append(f"{where}: same picture as the line before; show something new")
+        prev_media = media
+        sec = len(say) / cps
+        if t in ("photo", "full", "person") and media and Path(media).suffix.lower() not in VIDEO and sec > 8:
+            warnings.append(f"{where}: one still picture for about {sec:.0f}s; split the line or add a picture")
+    # the mix the user wants: about 70% clips, 20% photos, 10% graphics
+    kinds = []
+    for line in lines:
+        s = line.get("scene", {})
+        m = s.get("media") or ""
+        kinds.append("clip" if Path(m).suffix.lower() in VIDEO else "photo" if m and s.get("type") in ("photo", "full", "person", "around") else "graphic")
+    if len(lines) >= 5:
+        share = round(100 * kinds.count("clip") / len(lines))
+        if share < 60:
+            warnings.append(f"only {share}% of scenes are clips; aim for about 70% clips, 20% photos, 10% graphics")
+    if len(lines) >= 6 and len(types) < 4:
+        warnings.append(f"only {len(types)} kinds of scene; mix in quotes, numbers, people and tables")
+    chars = sum(len(l.get("say", "")) for l in lines) + max(0, len(lines) - 1)
+    est = chars / cps + 1.5
+    if est > DOCU_MAX_SEC:
+        errors.append(f"about {est:.0f}s: longer than {DOCU_MAX_SEC}s; cut lines (about {int((DOCU_MAX_SEC - 1.5) * cps)} spoken characters at most)")
+    target = script.get("duration_sec", (profile.get("documentary") or {}).get("duration_sec", 150))
+    if est <= DOCU_MAX_SEC and abs(est - target) > target * 0.2:
+        warnings.append(f"estimated length {est:.0f}s vs target {target}s")
+    return errors, warnings, chars, est
+
+
+def report(lines, errors, warnings, chars, est, profile):
+    for w in warnings:
+        print("WARN ", w)
+    for e in errors:
+        print("ERROR", e)
+    provider = profile["tts"]["provider"]
+    credits = f", about {chars} ElevenLabs credits" if provider == "elevenlabs" else ""
+    print(f"{len(lines)} lines, {chars} characters, about {est:.0f}s{credits}: "
+          f"{len(errors)} errors, {len(warnings)} warnings")
+    sys.exit(1 if errors else 0)
+
+
+def main():
+    project = sys.argv[1]
+    profile, script = load_profile(), load_script(project)
+    errors, warnings = [], []
+    lines = script.get("lines", [])
+    if not lines:
+        errors.append("script has no lines")
+    if script.get("style") == "documentary":
+        e, w, chars, est = check_documentary(project, profile, script)
+        report(lines, errors + e, w, chars, est, profile)
+
+    prev = None
+    for n, line in enumerate(lines, 1):
+        say, cap, s = line.get("say", ""), line.get("caption", ""), line.get("scene", {})
+        where = f"line {n}"
+        if not say or (not cap and s.get("type") not in NO_CAPTION):
+            errors.append(f"{where}: needs both say and caption")
+            continue
+        if profile.get("say_thai_only"):
+            for phrase, hint in latin_problems(say, profile.get("say_glossary", {})):
+                fix = f"write it as \"{hint}\"" if hint else "write how it sounds in Thai"
+                errors.append(f"{where}: say has English \"{phrase}\"; {fix}")
+        accents = re.findall(r"\[([^\]]+)\]", cap)
+        if len(accents) > 1:
+            errors.append(f"{where}: caption has {len(accents)} [accent] parts; use at most one")
+        if accents:
+            target = line.get("accentCue") or accents[0]
+            if target not in say:
+                errors.append(f"{where}: accent cue \"{target}\" is not in say; "
+                              f"set accentCue to a phrase from say")
+        visible = len(re.sub(r"[\[\]\s]", "", cap))
+        if visible > MAX_CAPTION and s.get("type") not in ("story", "show"):
+            warnings.append(f"{where}: caption is {visible} characters; keep it under {MAX_CAPTION} "
+                            f"so it stays big")
+        t = s.get("type")
+        if t not in SCENES:
+            errors.append(f"{where}: unknown scene type {t!r}; use one of {', '.join(SCENES)}")
+            continue
+        for field in SCENES[t]:
+            if field not in s:
+                errors.append(f"{where}: {t} scene needs \"{field}\"")
+        if s.get("svg") and not (Path(project) / s["svg"]).is_file():
+            errors.append(f"{where}: drawing {s['svg']} not found in the project folder")
+        if s.get("src") and not (Path(project) / s["src"]).is_file():
+            errors.append(f"{where}: image {s['src']} not found in the project folder")
+        if t == "video":
+            for k in ("start", "end", "speed", "delay"):
+                if k in s and not (isinstance(s[k], (int, float)) and s[k] >= 0):
+                    errors.append(f"{where}: video {k} must be a number of seconds (speed: a factor)")
+        if t in ("image", "video") and s.get("focus"):
+            for f in [s["focus"]] if isinstance(s["focus"], dict) else s["focus"]:
+                if not all(isinstance(f.get(k), (int, float)) and 0 <= f[k] <= 1 for k in "xywh"):
+                    errors.append(f"{where}: image focus needs x, y, w, h as fractions 0-1 of the image")
+        if s.get("icon") and t not in ("grid", "podium") and s["icon"] not in ICONS:
+            errors.append(f"{where}: unknown icon {s['icon']!r}; use one of {', '.join(sorted(ICONS))}")
+        for name, phrase in scene_cues(s):
+            if not phrase or phrase not in say:
+                errors.append(f"{where}: {t} {name} cue \"{phrase}\" is not in say")
+        if t == "story":
+            cast = script.get("cast", {})
+            if line.get("who") and line["who"] not in cast:
+                errors.append(f"{where}: who {line['who']!r} is not in the script's cast")
+            ids = set()
+            for c in s.get("cast", []):
+                ids.add(c.get("id"))
+                if not (Path(project) / c.get("svg", "")).is_file():
+                    errors.append(f"{where}: actor drawing {c.get('svg')} not found in the project folder")
+            if s.get("bg") and not (Path(project) / s["bg"]).is_file():
+                errors.append(f"{where}: background {s['bg']} not found in the project folder")
+            for a in s.get("actions", []):
+                if a.get("who") and a["who"] not in ids:
+                    errors.append(f"{where}: action {a.get('do')} for {a['who']!r}, who is not in this shot")
+        if t == prev and t not in ("hero", "story", "podium"):
+            warnings.append(f"{where}: same scene type as the line before ({t}); vary the layout")
+        prev = t
+
+    chars = sum(len(l.get("say", "")) for l in lines) + max(0, len(lines) - 1)
+    cps = profile["tts"].get("chars_per_sec", 13)
+    est = chars / cps + 1.5
+    target = script.get("duration_sec", profile["duration_sec"])
+    if abs(est - target) > target * 0.15:
+        warnings.append(f"estimated length {est:.0f}s vs target {target}s; "
+                        f"aim for about {int((target - 1.5) * cps)} spoken characters (now {chars})")
+
+    for w in warnings:
+        print("WARN ", w)
+    for e in errors:
+        print("ERROR", e)
+    provider = profile["tts"]["provider"]
+    credits = f", about {chars} ElevenLabs credits" if provider == "elevenlabs" else ""
+    print(f"{len(lines)} lines, {chars} characters, about {est:.0f}s{credits}: "
+          f"{len(errors)} errors, {len(warnings)} warnings")
+    sys.exit(1 if errors else 0)
+
+
+if __name__ == "__main__":
+    main()
