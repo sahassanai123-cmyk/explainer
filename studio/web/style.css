@@ -426,16 +426,97 @@ dialog::backdrop { background: rgba(8, 9, 11, .62); }
 .meter { height: 6px; border-radius: 3px; background: var(--panel); overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--accent); }
 .fine { font-size: 12px; color: var(--muted); margin: 0; }
-/* post to YouTube / Facebook */
-.postDlg { display: flex; flex-direction: column; gap: 6px; min-width: 560px; }
-.postDlg .postRow { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
-.postDlg .postRow select { flex: 1; }
-.postDlg .postSub { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.postDlg .postSub select { flex: 1; min-width: 180px; }
-.postDlg .postSub .fine { flex-basis: 100%; margin: 0; }
-.postDlg .chk { display: inline-flex; align-items: center; gap: 6px; }
-.postDlg label { margin-top: 4px; }
-.postDlg textarea, .postDlg input:not([type=checkbox]) { width: 100%; }
-.postDlg .line input[type=datetime-local] { width: auto; }
+/* post to YouTube / Facebook: two destination cards, the text, then when */
+.postDlg { display: flex; flex-direction: column; gap: 14px; min-width: 560px; --ctl-h: 34px; }
 .postDlg .warnTxt { color: var(--warn); }
-.postDlg details { margin-top: 6px; }
+.postDlg select, .postDlg input:not([type=checkbox]):not([type=radio]), .postDlg textarea {
+  width: 100%; min-width: 0; background: var(--workspace); border: 1px solid var(--line); border-radius: 7px;
+  padding: 0 10px; color: var(--text); transition: border-color .12s;
+}
+.postDlg select, .postDlg input:not([type=checkbox]):not([type=radio]) { height: var(--ctl-h); }
+.postDlg textarea { padding: 7px 10px; resize: vertical; line-height: 1.5; }
+.postDlg select {
+  appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 30px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b8e96' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center;
+}
+.postDlg select option { background: var(--panel); }
+.postDlg select:hover, .postDlg input:hover, .postDlg textarea:hover { border-color: #45484f; }
+.postDlg select:focus, .postDlg input:focus, .postDlg textarea:focus { outline: none; border-color: var(--accent); }
+.postDlg .pField { display: grid; gap: 5px; }
+.postDlg .pLab { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.postDlg .pCount { margin-left: auto; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.postDlg .pTag { font-style: normal; font-size: 10.5px; line-height: 1; padding: 3px 6px; border-radius: 4px; font-weight: 500; }
+.postDlg .pTag.yt { background: rgba(255, 59, 48, .14); color: #ff7b72; }
+.postDlg .pTag.fb { background: rgba(77, 163, 255, .14); color: #79b8ff; }
+.postDlg .fine { line-height: 1.45; }
+/* destination cards */
+.postDlg .pDest { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.postDlg .pCard { background: var(--raised); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+.postDlg .pCard header { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); min-height: 52px; }
+.postDlg .pWho { display: grid; line-height: 1.25; min-width: 0; flex: 1; }
+.postDlg .pWho span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.postDlg .pBrand { font-weight: 600; font-size: 14.5px; display: inline-flex; align-items: center; gap: 7px; }
+.postDlg .pBrand::before { content: ""; width: 8px; height: 8px; border-radius: 50%; }
+.postDlg .pBrand.yt::before { background: #ff3b30; }
+.postDlg .pBrand.fb::before { background: #1877f2; }
+.postDlg .pSm { padding: 3px 9px; font-size: 12.5px; }
+.postDlg .pBody { padding: 12px; display: grid; gap: 10px; align-content: start; flex: 1; transition: opacity .15s; }
+.postDlg .pCard.off .pBody { opacity: .35; pointer-events: none; }
+.postDlg .pCard.off header .pBrand { color: var(--muted); }
+/* on/off switch */
+.pSwitch { position: relative; width: 34px; height: 20px; flex: none; cursor: pointer; }
+.pSwitch input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.pSwitch i { position: absolute; inset: 0; border-radius: 10px; background: var(--line); transition: background .15s; }
+.pSwitch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #c9cbd0; transition: transform .15s, background .15s; }
+.pSwitch input:checked + i { background: var(--accent); }
+.pSwitch input:checked + i::after { transform: translateX(14px); background: var(--on-accent); }
+.pSwitch input:focus-visible + i { outline: 2px solid var(--pick); outline-offset: 2px; }
+.pSwitch input:disabled + i { opacity: .4; }
+/* segmented control */
+.pSeg { display: flex; background: var(--workspace); border: 1px solid var(--line); border-radius: 7px; padding: 2px; height: var(--ctl-h, 34px); }
+.pSeg label { flex: 1; display: flex; cursor: pointer; }
+.pSeg input { position: absolute; opacity: 0; pointer-events: none; }
+.pSeg span { flex: 1; display: flex; align-items: center; justify-content: center; border-radius: 5px; font-size: 13px; color: var(--muted); padding: 0 10px; white-space: nowrap; transition: background .12s, color .12s; }
+.pSeg label:hover span { color: var(--text); }
+.pSeg input:checked + span { background: var(--hover); color: var(--text); box-shadow: inset 0 0 0 1px #4a4d55; }
+.pSeg input:focus-visible + span { outline: 2px solid var(--pick); }
+.pSeg input:disabled + span { opacity: .35; cursor: not-allowed; text-decoration: line-through; }
+/* the text */
+.postDlg .pText { display: grid; gap: 10px; }
+.postDlg .pText header { display: flex; align-items: center; gap: 10px; }
+.postDlg .pText h4 { margin: 0; font-size: 14.5px; font-weight: 600; }
+.postDlg .pText.drafting .pField input, .postDlg .pText.drafting .pField textarea { opacity: .45; }
+.postDlg .pDraftMsg { margin-left: auto; font-size: 12.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+.postDlg .pDraftMsg.ok { color: var(--ok); }
+.postDlg .pDraftMsg.bad { color: var(--err); }
+.postDlg .pDraftMsg .ic { width: 15px; height: 15px; }
+.postDlg .pDraftMsg:empty { display: none; }
+.postDlg .pDraftMsg:empty + .pDraftBtn { margin-left: auto; }
+.pDraftBtn {
+  padding: 6px 14px; border-radius: 999px; font-weight: 500; font-size: 13px; color: var(--accent);
+  background: rgba(255, 210, 63, .08); border: 1px solid rgba(255, 210, 63, .45);
+}
+.pDraftBtn:hover:not(:disabled) { background: rgba(255, 210, 63, .16) !important; border-color: var(--accent); }
+.pDraftBtn .ic { width: 16px; height: 16px; }
+.pDraftBtn.busy { color: var(--text); opacity: 1 !important; }
+/* when */
+.postDlg .pWhen { background: var(--raised); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 10px; }
+.postDlg .pWhenHead { display: flex; align-items: center; gap: 8px; }
+.postDlg .pWhenHead .ic { width: 17px; height: 17px; color: var(--muted); }
+.postDlg .pWhenHead b { font-weight: 600; font-size: 14px; }
+.postDlg .pWhenHead .pSeg { margin-left: auto; width: 230px; }
+.postDlg .pWhenPick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.postDlg .pDate { display: grid; grid-template-columns: 70px 130px 110px; gap: 6px; }
+.postDlg .pTime { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.postDlg .pTime select { width: 66px; }
+.postDlg .pTime b { color: var(--text); }
+.postDlg .pWhenTxt { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--accent); }
+.postDlg .pWhenTxt.bad { color: var(--err); }
+.postDlg details.pHist { margin-top: -4px; }
+@media (max-width: 720px) {
+  .postDlg { min-width: 0; }
+  .postDlg .pDest { grid-template-columns: 1fr; }
+  .postDlg .pWhenHead .pSeg { width: auto; flex: 1; }
+}

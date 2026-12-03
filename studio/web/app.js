@@ -1399,6 +1399,13 @@ function renderTop() {
 // ------------------------------------------------------------------ post to YouTube / Facebook
 // One dialog: which file goes where (YouTube channel, a Facebook Page as video or Reel), the text
 // (Claude drafts it from the script), now or at a time. Nothing is posted until "โพสต์" is pressed.
+// "2026-12-04T02:00" -> "วันพฤหัสบดีที่ 4 ธันวาคม 2569 เวลา 02:00 น."
+function thaiWhen(at) {
+  const w = new Date(at), p = n => String(n).padStart(2, "0");
+  const M = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+  const D = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
+  return `วัน${D[w.getDay()]}ที่ ${w.getDate()} ${M[w.getMonth()]} ${w.getFullYear() + 543} เวลา ${p(w.getHours())}:${p(w.getMinutes())} น.`;
+}
 async function postDialog() {
   pause();
   let info;
@@ -1407,7 +1414,8 @@ async function postDialog() {
   const yt = info.youtube, fb = info.facebook, pr = info.prefs || {}, d = info.draft || {};
   const vert = f => f.height > f.width;
   const pick = want => (info.files.find(f => (want === "v") === vert(f)) || info.files[0]).name;
-  const fileOpts = sel => info.files.map(f => `<option value="${esc(f.name)}" ${f.name === sel ? "selected" : ""}>${esc(f.name)} · ${vert(f) ? "แนวตั้ง" : "แนวนอน"} · ${f.seconds} วิ</option>`).join("");
+  const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+  const fileOpts = sel => info.files.map(f => `<option value="${esc(f.name)}" ${f.name === sel ? "selected" : ""}>${vert(f) ? "แนวตั้ง" : "แนวนอน"} · ${mmss(f.seconds)} นาที — ${esc(f.name)}</option>`).join("");
   const reelOk = f => vert(f) && f.seconds >= 3 && f.seconds <= 90;
   const fbFile = pick("v"), ytFile = pick(info.files.some(f => !vert(f)) ? "h" : "v");
   const pages = fb.connected ? fb.pages : [];
@@ -1416,72 +1424,139 @@ async function postDialog() {
   const norm = t => String(t || "").toLowerCase().replace(/[^a-z0-9฀-๿]/g, "");
   const byChannel = pages.find(p => info.channel && norm(p.name) === norm(info.channel))?.id;
   const page = byChannel || (pages.some(p => p.id === pr.page) ? pr.page : fb.default);
+  // a row of radio buttons drawn as one segmented control
+  const seg = (name, opts, on) => `<div class="pSeg">${opts.map(([v, n]) =>
+    `<label><input type="radio" name="${name}" value="${v}" ${v === on ? "checked" : ""}><span>${n}</span></label>`).join("")}</div>`;
+  const field = (label, html, extra = "") => `<div class="pField"><div class="pLab">${label}${extra}</div>${html}</div>`;
+  const tag = t => `<em class="pTag ${t === "YouTube" ? "yt" : "fb"}">${t}</em>`;
+  const switchHtml = (id, on, ok) => `<label class="pSwitch"><input type="checkbox" id="${id}" ${ok && on ? "checked" : ""} ${ok ? "" : "disabled"}><i></i></label>`;
+  // Thai date and time for scheduling: day, month, Buddhist-era year, 24-hour time
+  const TH_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+  const TH_DAYS = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
+  const t0 = new Date(Date.now() + 90 * 60e3); t0.setMinutes(0, 0, 0);  // the next full hour at least 30 min away
+  const num = (a, b, on, fmt = String) => Array.from({ length: b - a + 1 }, (_, k) => a + k)
+    .map(n => `<option value="${n}" ${n === on ? "selected" : ""}>${fmt(n)}</option>`).join("");
+  const pad2 = n => String(n).padStart(2, "0");
+  const y0 = new Date().getFullYear();
+
   const body = `<div class="postDlg">
-    <div class="postRow">
-      <label class="chk"><input type="checkbox" id="pYt" ${yt.connected && pr.youtube !== false ? "checked" : ""} ${yt.connected ? "" : "disabled"}><b>YouTube</b></label>
-      ${yt.connected ? `<span class="fine">ช่อง ${esc(yt.channel || "")}</span>` : `<span class="fine warnTxt">${esc(yt.error || "ยังไม่ได้เชื่อม")}</span>`}
-      <button type="button" id="pYtLogin" class="ghost sm">${yt.connected ? "เชื่อมใหม่" : "เชื่อม YouTube"}</button>
+    <div class="pDest">
+      <section class="pCard" id="pYtCard">
+        <header>
+          ${switchHtml("pYt", pr.youtube !== false, yt.connected)}
+          <div class="pWho"><b class="pBrand yt">YouTube</b>
+            ${yt.connected ? `<span>${esc(yt.channel || "")}</span>` : `<span class="warnTxt">${esc(yt.error || "ยังไม่ได้เชื่อม")}</span>`}</div>
+          <button type="button" id="pYtLogin" class="ghost pSm">${yt.connected ? "เชื่อมใหม่" : "เชื่อม YouTube"}</button>
+        </header>
+        <div class="pBody">
+          ${field("ไฟล์", `<select id="pYtFile">${fileOpts(ytFile)}</select>`)}
+          ${field("การมองเห็น", seg("pYtPriv", [["private", "ส่วนตัว"], ["unlisted", "ไม่แสดง"], ["public", "สาธารณะ"]], pr.privacy || "private"))}
+          <p class="fine">แอปยังไม่ผ่านการตรวจของ YouTube คลิปจะขึ้นเป็นส่วนตัวเสมอ · แนวตั้งไม่เกิน 3 นาทีเป็น Shorts</p>
+        </div>
+      </section>
+      <section class="pCard" id="pFbCard">
+        <header>
+          ${switchHtml("pFb", pr.facebook !== false, fb.connected)}
+          <div class="pWho"><b class="pBrand fb">Facebook</b>
+            ${fb.connected ? `<span>${pages.length} เพจ</span>` : `<span class="warnTxt">${esc(fb.error || "ยังไม่ได้เชื่อม")}</span>`}</div>
+        </header>
+        <div class="pBody">
+          ${fb.connected ? field("เพจ", `<select id="pFbPage">${pages.map(p => `<option value="${p.id}" ${p.id === page ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`) : ""}
+          ${field("ไฟล์", `<select id="pFbFile">${fileOpts(fbFile)}</select>`)}
+          ${field("ลงเป็น", seg("pFbKind", [["reel", "Reels"], ["video", "วิดีโอ"]], "reel"))}
+          <p class="fine" id="pFbNote"></p>
+        </div>
+      </section>
     </div>
-    <div class="postSub" id="pYtSub">
-      <select id="pYtFile">${fileOpts(ytFile)}</select>
-      <select id="pYtPriv">${[["private", "ส่วนตัว"], ["unlisted", "ไม่เป็นสาธารณะ"], ["public", "สาธารณะ"]].map(([v, n]) => `<option value="${v}" ${v === (pr.privacy || "private") ? "selected" : ""}>${n}</option>`).join("")}</select>
-      <p class="fine">แอปที่ YouTube ยังไม่ได้ตรวจจะขึ้นเป็นส่วนตัวเสมอ เปลี่ยนเป็นสาธารณะเองใน YouTube Studio · คลิปแนวตั้งไม่เกิน 3 นาทีเป็น Shorts</p>
-    </div>
-    <div class="postRow">
-      <label class="chk"><input type="checkbox" id="pFb" ${fb.connected && pr.facebook !== false ? "checked" : ""} ${fb.connected ? "" : "disabled"}><b>Facebook</b></label>
-      ${fb.connected ? `<select id="pFbPage">${pages.map(p => `<option value="${p.id}" ${p.id === page ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`
-        : `<span class="fine warnTxt">${esc(fb.error || "ยังไม่ได้เชื่อม")}</span>`}
-    </div>
-    <div class="postSub" id="pFbSub">
-      <select id="pFbFile">${fileOpts(fbFile)}</select>
-      <select id="pFbKind"><option value="reel">Reels</option><option value="video">วิดีโอ</option></select>
-      <p class="fine" id="pFbNote"></p>
-    </div>
-    <label>ชื่อคลิป (YouTube)</label><input id="pTitle" maxlength="100" value="${esc(d.title || "")}">
-    <label>คำอธิบาย (YouTube)</label><textarea id="pDesc" rows="5">${esc(d.description || "")}</textarea>
-    <label>แท็ก (คั่นด้วย ,)</label><input id="pTags" value="${esc((d.tags || []).join(", "))}">
-    <label>แคปชัน (Facebook)</label><textarea id="pCap" rows="3">${esc(d.fb_caption || "")}</textarea>
-    <div class="line"><button type="button" id="pDraft" class="ghost">${icon("sparkle")}${d.title ? "ให้ Claude ร่างใหม่" : "ให้ Claude ร่างข้อความ"}</button><span class="fine" id="pDraftMsg"></span></div>
-    <div class="line"><label class="chk"><input type="checkbox" id="pLater">ตั้งเวลาโพสต์</label><input id="pAt" type="datetime-local" disabled></div>
-    ${info.posts.length ? `<details><summary class="fine">โพสต์ก่อนหน้า (${info.posts.length})</summary>${info.posts.slice().reverse().map(p =>
+
+    <section class="pText">
+      <header>
+        <h4>ข้อความ</h4>
+        <span class="pDraftMsg" id="pDraftMsg"></span>
+        <button type="button" id="pDraft" class="pDraftBtn">${icon("sparkle")}<span>${d.title ? "ให้ Claude ร่างใหม่" : "ให้ Claude ร่างข้อความ"}</span></button>
+      </header>
+      ${field("ชื่อคลิป", `<input id="pTitle" maxlength="100" value="${esc(d.title || "")}">`, tag("YouTube") + `<small class="pCount" id="pTitleN"></small>`)}
+      ${field("คำอธิบาย", `<textarea id="pDesc" rows="4">${esc(d.description || "")}</textarea>`, tag("YouTube"))}
+      ${field("แท็ก", `<input id="pTags" placeholder="คั่นด้วยจุลภาค ," value="${esc((d.tags || []).join(", "))}">`, tag("YouTube"))}
+      ${field("แคปชัน", `<textarea id="pCap" rows="3">${esc(d.fb_caption || "")}</textarea>`, tag("Facebook"))}
+    </section>
+
+    <section class="pWhen">
+      <div class="pWhenHead">${icon("clock")}<b>เวลาโพสต์</b>${seg("pWhen", [["now", "โพสต์ทันที"], ["later", "ตั้งเวลา"]], "now")}</div>
+      <div class="pWhenPick" id="pWhenPick" hidden>
+        <div class="pDate">
+          <select id="pDay" aria-label="วันที่">${num(1, 31, t0.getDate())}</select>
+          <select id="pMon" aria-label="เดือน">${TH_MONTHS.map((m, k) => `<option value="${k}" ${k === t0.getMonth() ? "selected" : ""}>${m}</option>`).join("")}</select>
+          <select id="pYear" aria-label="ปี พ.ศ.">${num(y0, y0 + 1, t0.getFullYear(), y => "พ.ศ. " + (y + 543))}</select>
+        </div>
+        <div class="pTime"><span>เวลา</span>
+          <select id="pHour" aria-label="ชั่วโมง">${num(0, 23, t0.getHours(), pad2)}</select><b>:</b>
+          <select id="pMin" aria-label="นาที">${num(0, 11, 0, n => pad2(n * 5)).replace(/value="(\d+)"/g, (_, n) => `value="${n * 5}"`)}</select><span>น.</span>
+        </div>
+        <p class="pWhenTxt" id="pWhenTxt"></p>
+      </div>
+    </section>
+    ${info.posts.length ? `<details class="pHist"><summary class="fine">โพสต์ก่อนหน้า (${info.posts.length})</summary>${info.posts.slice().reverse().map(p =>
       `<div class="fine">${p.error ? "✗" : "✓"} ${esc(p.platform)}${p.kind ? " " + esc(p.kind) : ""} · ${esc(p.file || "")} ${p.url ? `· <a href="${esc(p.url)}" target="_blank">เปิด</a>` : `· ${esc(p.error || "")}`}</div>`).join("")}</details>` : ""}
   </div>`;
+  const radio = name => $("dialogBody").querySelector(`input[name="${name}"]:checked`)?.value;
+  const whenDate = () => new Date(+q("pYear").value, +q("pMon").value, +q("pDay").value, +q("pHour").value, +q("pMin").value);
   // read every field as the dialog closes; registered before ask() so it runs before ask's
   // promise resumes (the code after `await go` runs between the two close listeners otherwise)
   let form = null;
   $("dialog").addEventListener("close", () => {
+    const w = whenDate();
     form = {
-      yt: q("pYt").checked, fb: q("pFb").checked, ytFile: q("pYtFile").value, priv: q("pYtPriv").value,
-      page: fb.connected ? q("pFbPage").value : null, fbFile: q("pFbFile").value, kind: q("pFbKind").value,
+      yt: q("pYt").checked, fb: q("pFb").checked, ytFile: q("pYtFile").value, priv: radio("pYtPriv"),
+      page: fb.connected ? q("pFbPage").value : null, fbFile: q("pFbFile").value, kind: radio("pFbKind"),
       title: q("pTitle").value.trim(), desc: q("pDesc").value, tags: q("pTags").value.split(",").map(s => s.trim()).filter(Boolean),
-      cap: q("pCap").value, later: q("pLater").checked, at: q("pAt").value,
+      cap: q("pCap").value, later: radio("pWhen") === "later",
+      at: `${w.getFullYear()}-${pad2(w.getMonth() + 1)}-${pad2(w.getDate())}T${pad2(w.getHours())}:${pad2(w.getMinutes())}`,
     };
   }, { once: true });
-  const go = ask({ title: "โพสต์คลิป", icon: "export", body, actions: [{ label: "ยกเลิก" }, { label: "โพสต์", primary: true, icon: "export", value: true }] });
+  const go = ask({ title: "โพสต์คลิป", icon: "export", body, actions: [{ label: "ยกเลิก" }, { label: "โพสต์ทันที", primary: true, icon: "export", value: true }] });
   $("dialog").classList.add("wide");
   const q = id => $("dialogBody").querySelector("#" + id);
   const fileOf = name => info.files.find(f => f.name === name);
   const syncFb = () => {
-    const f = fileOf(q("pFbFile").value), reel = q("pFbKind");
-    if (!reelOk(f) && reel.value === "reel") reel.value = "video";
-    reel.querySelector('[value="reel"]').disabled = !reelOk(f);
-    q("pFbNote").textContent = reelOk(f) ? "Reels: แนวตั้ง 3–90 วินาที" : "ไฟล์นี้เป็น Reels ไม่ได้ (ต้องแนวตั้ง ยาว 3–90 วิ) จะลงเป็นวิดีโอ";
+    const f = fileOf(q("pFbFile").value), reel = $("dialogBody").querySelector('input[name="pFbKind"][value="reel"]');
+    reel.disabled = !reelOk(f);
+    if (reel.disabled && reel.checked) $("dialogBody").querySelector('input[name="pFbKind"][value="video"]').checked = true;
+    q("pFbNote").textContent = reelOk(f) ? "Reels รับคลิปแนวตั้ง ยาว 3–90 วินาที" : `ไฟล์นี้ลง Reels ไม่ได้ (ต้องแนวตั้ง ยาว 3–90 วิ) จะลงเป็นวิดีโอแทน`;
   };
   const syncOn = () => {
-    q("pYtSub").style.opacity = q("pYt").checked ? 1 : 0.4;
-    q("pFbSub").style.opacity = q("pFb").checked ? 1 : 0.4;
+    q("pYtCard").classList.toggle("off", !q("pYt").checked);
+    q("pFbCard").classList.toggle("off", !q("pFb").checked);
   };
+  // the day list follows the month's length; the line under it reads the time back in Thai
+  const syncWhen = () => {
+    const later = radio("pWhen") === "later";
+    q("pWhenPick").hidden = !later;
+    const dim = new Date(+q("pYear").value, +q("pMon").value + 1, 0).getDate(), day = Math.min(+q("pDay").value, dim);
+    q("pDay").innerHTML = num(1, dim, day);
+    const w = whenDate(), soon = w <= new Date(Date.now() + 10 * 60e3);
+    q("pWhenTxt").textContent = soon ? "ต้องช้ากว่าตอนนี้อย่างน้อย 10 นาที"
+      : `วัน${TH_DAYS[w.getDay()]}ที่ ${w.getDate()} ${TH_MONTHS[w.getMonth()]} ${w.getFullYear() + 543} เวลา ${pad2(w.getHours())}:${pad2(w.getMinutes())} น.`;
+    q("pWhenTxt").classList.toggle("bad", soon);
+    const btn = $("dialogActions").querySelector("button.primary");
+    btn.innerHTML = icon(later ? "clock" : "export") + (later ? "ตั้งเวลาโพสต์" : "โพสต์ทันที");
+  };
+  const syncCount = () => { q("pTitleN").textContent = `${q("pTitle").value.length}/100`; };
   if (fb.connected) { q("pFbFile").onchange = syncFb; syncFb(); }
   q("pYt").onchange = q("pFb").onchange = syncOn; syncOn();
-  q("pLater").onchange = () => { q("pAt").disabled = !q("pLater").checked; };
-  const t0 = new Date(Date.now() + 3600e3); t0.setMinutes(0, 0, 0);
-  q("pAt").value = new Date(t0 - t0.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
+  $("dialogBody").querySelectorAll('input[name="pWhen"]').forEach(r => { r.onchange = syncWhen; });
+  ["pDay", "pMon", "pYear", "pHour", "pMin"].forEach(id => { q(id).onchange = syncWhen; });
+  syncWhen();
+  q("pTitle").oninput = syncCount; syncCount();
   q("pYtLogin").onclick = async () => {
     try { await api("/api/publish/youtube-login", { method: "POST" }); status("เปิดหน้าเข้าสู่ระบบ Google ในเบราว์เซอร์แล้ว อนุญาตเสร็จแล้วเปิดหน้าต่างโพสต์ใหม่"); }
     catch (e) { status(e.message, true); }
   };
   q("pDraft").onclick = async () => {
-    q("pDraft").disabled = true; q("pDraftMsg").textContent = "Claude กำลังร่าง…";
+    const btn = q("pDraft"), msg = q("pDraftMsg"), text = $("dialogBody").querySelector(".pText");
+    btn.disabled = true; btn.classList.add("busy"); text.classList.add("drafting");
+    btn.innerHTML = `<span class="spinner"></span><span>Claude กำลังร่าง…</span>`;
+    msg.className = "pDraftMsg"; msg.textContent = "";
     try {
       let job = await api(`/api/p/${S.slug}/post-draft`, { method: "POST" });
       while (!job.done) { await new Promise(r => setTimeout(r, 1000)); job = await api(`/api/jobs/${job.id}?since=0`); }
@@ -1489,9 +1564,11 @@ async function postDialog() {
       if (!job.ok || !line) throw new Error(job.log.slice(-2).map(l => l.text).join(" ") || "ร่างไม่สำเร็จ");
       const nd = JSON.parse(line);
       q("pTitle").value = nd.title; q("pDesc").value = nd.description; q("pTags").value = (nd.tags || []).join(", "); q("pCap").value = nd.fb_caption;
-      q("pDraftMsg").textContent = "ร่างแล้ว แก้ได้ก่อนโพสต์";
-    } catch (e) { q("pDraftMsg").textContent = e.message; }
-    q("pDraft").disabled = false;
+      syncCount();
+      msg.className = "pDraftMsg ok"; msg.innerHTML = `${icon("check")}ร่างเสร็จ แก้ได้ก่อนโพสต์`;
+    } catch (e) { msg.className = "pDraftMsg bad"; msg.textContent = e.message; }
+    btn.disabled = false; btn.classList.remove("busy"); text.classList.remove("drafting");
+    btn.innerHTML = `${icon("sparkle")}<span>ให้ Claude ร่างใหม่</span>`;
   };
 
   const ok = await go;
@@ -1511,7 +1588,7 @@ async function postDialog() {
   }
   const where = targets.map(t => t.platform === "youtube" ? `YouTube (${yt.channel})` : `Facebook ${t.reel ? "Reels" : "วิดีโอ"} (${pages.find(p => p.id === t.page)?.name})`).join(" และ ");
   const sure = await ask({ title: "ยืนยันการโพสต์", icon: "export",
-    body: `<p>${publishAt ? `ตั้งเวลาโพสต์ ${esc(form.at.replace("T", " "))}` : "โพสต์ทันที"} ไปที่ <b>${esc(where)}</b></p>${form.fb && !publishAt ? "<p class=\"fine\">Facebook จะเผยแพร่ให้ทุกคนเห็นทันที</p>" : ""}`,
+    body: `<p>${publishAt ? `ตั้งเวลาโพสต์ ${esc(thaiWhen(form.at))}` : "โพสต์ทันที"} ไปที่ <b>${esc(where)}</b></p>${form.fb && !publishAt ? "<p class=\"fine\">Facebook จะเผยแพร่ให้ทุกคนเห็นทันที</p>" : ""}`,
     actions: [{ label: "ยกเลิก" }, { label: "ยืนยันโพสต์", primary: true, value: true }] });
   if (!sure) return;
   try {
