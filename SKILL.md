@@ -11,6 +11,7 @@ unless the topic is unclear, but always stop once for the user to review the scr
 
 Everything lives in this skill folder:
 
+- `writing.md`: how every script is written (the storyteller: hook, storytelling, pictures, natural Thai, accuracy). Read it before writing or rewriting spoken lines.
 - `profile.json`: the saved defaults ("memory"): length, font, colours, voice, tone, ending,
   output folder. Read it first, every time.
 - `engine/`: the renderer. `make.py` is the only command you normally run.
@@ -75,6 +76,11 @@ values then apply to every later video.
 - Voice: `tts.elevenlabs.voice_id`. On the free ElevenLabs plan, only premade voices and voices the
   user made themselves (Voice Design) work through the API; Voice Library voices return
   HTTP 402. If the measured speaking rate changes, update `tts.chars_per_sec`.
+- Preview voice (the Studio's free voice before the real one): `tts.preview` is `"gemini"` (Google
+  Gemini TTS, `tts.gemini.model` / `voice` / `style`, key `GEMINI_API_KEY` saved from the Studio's
+  settings) or `"edge"`. Gemini reads the whole script in one request (its free tier allows only a
+  few a day), the take is cut per line at its pauses, and words are spread evenly over each line;
+  with no key or no quota left the preview falls back to Edge TTS by itself.
 - A one-off override for a single video goes in that video's `script.json` (`duration_sec`, or a
   `tts` block) instead of the profile.
 
@@ -88,7 +94,8 @@ values then apply to every later video.
    counter scene must show a real, sourced value or a clearly labelled example (label like
    `DEMO PC`).
 3. **Write the script** to `<output_dir>/<slug>/script.json` (`slug`: short ASCII folder name,
-   such as `chrome-clear-cache`). Format below. Size it to the target length:
+   such as `chrome-clear-cache`). **Write it as the storyteller in `writing.md`** (read it first:
+   hook, storytelling, pictures that tell the story, natural Thai, accuracy). Format below. Size it to the target length:
    about `(duration_sec - 1.5) * chars_per_sec` spoken characters in total (45 s ≈ 535 with Roger).
    For 45 s that is **6–8 lines** of about 70–95 characters each, so every scene gets 5–7
    seconds and the viewer can follow. Cut ideas rather than squeeze them: fewer, stronger points

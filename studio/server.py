@@ -36,6 +36,7 @@ sys.path.insert(0, str(ENGINE))
 from common import doc_sizes, ensure_ffmpeg, load_profile  # noqa: E402
 from script_txt import scene_cues  # noqa: E402
 from tts import line_voice, pending_chars  # noqa: E402
+import gemini_tts  # noqa: E402
 
 import checks  # noqa: E402
 
@@ -116,6 +117,17 @@ def view_size(slug, script):
     return VIEW_FMT.get(slug) if VIEW_FMT.get(slug) in sizes else (sizes[0] if sizes else None)
 
 
+def preview_provider_ok(old, script):
+    """The preview voice on disk is the one the settings ask for: Gemini when tts.preview is
+    "gemini" and a key is saved (an Edge stand-in made because Gemini failed counts for an
+    hour, so a used-up daily quota is not asked again on every refresh), else Edge."""
+    tts = {**load_profile()["tts"], **script.get("tts", {})}
+    want = "gemini" if tts.get("preview") == "gemini" and gemini_tts.api_key() else "edge"
+    if old.get("provider") == want:
+        return True
+    return want == "gemini" and time.time() - old.get("gemini_failed_at", 0) < 3600
+
+
 def refresh(slug):
     """Bring the preview up to date: pick the voice (real if current, else the free preview
     voice), then build the template's data with URLs on this server."""
@@ -128,7 +140,7 @@ def refresh(slug):
         else:
             source, tl_path = "preview", project / "build" / "preview" / "timeline.json"
             old = read_json(tl_path)
-            unchanged = old and [l["say"] for l in old["lines"]] == [l["say"] for l in script["lines"]]                 and not any(l.get("silent") for l in old["lines"]) and (tl_path.parent / "voice.wav").exists()
+            unchanged = old and [l["say"] for l in old["lines"]] == [l["say"] for l in script["lines"]]                 and not any(l.get("silent") for l in old["lines"]) and (tl_path.parent / "voice.wav").exists()                 and preview_provider_ok(old, script)
             if not unchanged:  # moving or restyling parts needs no new voice
                 code, out = run(PY, str(STUDIO / "voice.py"), str(project))
                 if code:
@@ -835,10 +847,38 @@ def save_eleven_key(key):
     return eleven_state()
 
 
+def gemini_state():
+    key = gemini_tts.api_key()
+    return {"set": bool(key), "masked": f"…{key[-4:]}" if key else None}
+
+
+def save_gemini_key(key):
+    """The preview voice's Google AI Studio key, kept as the Windows user variable GEMINI_API_KEY."""
+    key = key.strip()
+    if key and not gemini_tts.check_key(key):
+        raise RuntimeError("Google ไม่รับคีย์นี้ ลองคัดลอกใหม่จาก aistudio.google.com")
+    os.environ.pop(gemini_tts.VAR, None)
+    if key:
+        os.environ[gemini_tts.VAR] = key
+    if sys.platform == "win32":
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as k:
+            if key:
+                winreg.SetValueEx(k, gemini_tts.VAR, 0, winreg.REG_SZ, key)
+            else:
+                try:
+                    winreg.DeleteValue(k, gemini_tts.VAR)
+                except FileNotFoundError:
+                    pass
+    return gemini_state()
+
+
 def settings_state():
     profile = load_profile()
     el = profile["tts"].get("elevenlabs", {})
-    return {"claude": claude_status(), "eleven": eleven_state(),
+    gm = profile["tts"].get("gemini", {})
+    return {"claude": claude_status(), "eleven": eleven_state(), "gemini": gemini_state(),
+            "preview": {"provider": profile["tts"].get("preview", "edge"), "voice": gm.get("voice"), "model": gm.get("model")},
             "voice": {"name": el.get("voice_name"), "model": el.get("model"),
                       "preview": profile["tts"].get("edge", {}).get("voice")},
             "output_dir": profile["output_dir"], "duration_sec": profile["duration_sec"]}
@@ -1048,6 +1088,11 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/settings/claude-login":
                 claude_login()
                 return self.send(200, {"ok": True})
+            if url.path == "/api/settings/gemini":
+                try:
+                    return self.send(200, save_gemini_key(data.get("key", "")))
+                except RuntimeError as e:
+                    return self.send(400, {"error": str(e)})
             if url.path == "/api/settings/eleven":
                 try:
                     return self.send(200, save_eleven_key(data.get("key", "")))

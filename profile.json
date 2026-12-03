@@ -199,6 +199,12 @@
     "edge": {
       "voice": "th-TH-PremwadeeNeural",
       "rate": "+8%"
+    },
+    "preview": "gemini",
+    "gemini": {
+      "model": "gemini-3.8-flash-tts",
+      "voice": "Charon",
+      "style": "ผู้บรรยายคลิปภาษาไทย น้ำเสียงเป็นกันเอง กระชับ มีพลัง เว้นจังหวะสั้นๆ ระหว่างย่อหน้า"
     }
   }
 }

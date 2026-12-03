@@ -1792,7 +1792,13 @@ async function openSettings() {
       </div>
       <div class="setRow">
         <h4>${icon("wave")}เสียงพรีวิว (ฟรี)</h4>
-        <p class="fine">ใช้ Edge TTS (${esc(st.voice.preview || "")}) ถ้า Edge ไม่ตอบจะใช้เสียง Google แทน ไม่ต้องตั้งค่า</p>
+        <p class="fine">${st.preview?.provider === "gemini" && st.gemini?.set
+          ? `ใช้ Google Gemini TTS (เสียง ${esc(st.preview.voice || "")}) อ่านทั้งบทในครั้งเดียว ถ้าโควตาฟรีวันนี้หมดจะใช้ Edge TTS (${esc(st.voice.preview || "")}) แทน`
+          : `ใช้ Edge TTS (${esc(st.voice.preview || "")}) ถ้า Edge ไม่ตอบจะใช้เสียง Google แปลภาษาแทน`}</p>
+        <div class="state ${st.gemini?.set ? "ok" : "bad"}">Google AI Studio: ${st.gemini?.set ? `ใส่คีย์แล้ว (${esc(st.gemini.masked)})` : "ยังไม่ได้ใส่คีย์ (ใช้เสียง Edge)"}</div>
+        <div class="line"><input id="gmKey" type="password" placeholder="${st.gemini?.set ? "ใส่คีย์ใหม่เพื่อเปลี่ยน" : "วาง API key จาก aistudio.google.com"}" autocomplete="off"><button type="button" id="gmSave">บันทึก</button>${st.gemini?.set ? `<button type="button" id="gmDel" class="ghost">ลบ</button>` : ""}</div>
+        <p class="fine">หาคีย์ได้ที่ aistudio.google.com › Get API key (ฟรี) คีย์เก็บไว้ในตัวแปรของ Windows บนเครื่องนี้เท่านั้น</p>
+        <p class="fine" id="gmMsg"></p>
       </div>
       <p class="fine">คลิปเก็บที่ ${esc(st.output_dir)}</p>`;
     $("setLogin")?.addEventListener("click", async () => { await api("/api/settings/claude-login", { method: "POST" }); $("loginHelp").hidden = false; });
@@ -1806,6 +1812,15 @@ async function openSettings() {
     $("elSave").addEventListener("click", () => { const k = $("elKey").value.trim(); if (k) saveKey(k); });
     $("elKey").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("elSave").click(); } });
     $("elDel")?.addEventListener("click", () => saveKey(""));
+    const saveGm = async key => {
+      $("gmMsg").style.color = "";
+      $("gmMsg").textContent = key ? "กำลังตรวจคีย์กับ Google…" : "กำลังลบ…";
+      try { await api("/api/settings/gemini", { method: "POST", body: { key } }); reload(); }
+      catch (e) { $("gmMsg").textContent = e.message; $("gmMsg").style.color = "var(--err)"; }
+    };
+    $("gmSave").addEventListener("click", () => { const k = $("gmKey").value.trim(); if (k) saveGm(k); });
+    $("gmKey").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("gmSave").click(); } });
+    $("gmDel")?.addEventListener("click", () => saveGm(""));
   };
   const reload = async () => { $("dialogBody").innerHTML = '<p class="muted">กำลังโหลด…</p>'; draw(await api("/api/settings")); checkClaude(); };
   $("dialogTitle").innerHTML = icon("gear") + "ตั้งค่า";
