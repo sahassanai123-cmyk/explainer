@@ -43,7 +43,9 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 
 
 class PublishError(RuntimeError):
-    pass
+    def __init__(self, msg, code=None):
+        super().__init__(msg)
+        self.code = code
 
 
 def _request(url, data=None, headers=None, method=None, timeout=60):
@@ -58,8 +60,9 @@ def _request(url, data=None, headers=None, method=None, timeout=60):
             msg = json.loads(body).get("error", {})
             msg = msg.get("message") if isinstance(msg, dict) else msg
         except ValueError:
-            msg = body[:300]
-        raise PublishError(f"HTTP {e.code}: {msg}") from None
+            # an HTML error page (e.g. Facebook's 503) says nothing useful: keep only the status
+            msg = "server error, try again later" if body.lstrip().startswith("<") else body[:300]
+        raise PublishError(f"HTTP {e.code}: {msg}", e.code) from None
 
 
 def _client():
@@ -274,16 +277,31 @@ def facebook_default(page_id):
     return facebook_status()
 
 
-def _multipart(fields, file_field, path):
+def _multipart(fields, file_field, path, chunk=None):
     boundary = "----explainer" + secrets.token_hex(12)
     out = []
     for k, v in fields.items():
         out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode("utf-8"))
     out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; filename="{Path(path).name}"\r\n'
                f"Content-Type: video/mp4\r\n\r\n".encode("utf-8"))
-    out.append(Path(path).read_bytes())
+    out.append(Path(path).read_bytes() if chunk is None else chunk)
     out.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
     return b"".join(out), f"multipart/form-data; boundary={boundary}"
+
+
+def _retry(call, tries=6):
+    """Run call() again after a dropped connection or a temporary server error (429, 5xx):
+    one hiccup among ~150 upload chunks should not sink the whole post."""
+    for attempt in range(tries):
+        try:
+            return call()
+        except PublishError as e:
+            if not (e.code == 429 or (e.code or 0) >= 500) or attempt == tries - 1:
+                raise
+        except (urllib.error.URLError, OSError):
+            if attempt == tries - 1:
+                raise
+        time.sleep(min(60, 4 * 2 ** attempt))
 
 
 def _unix(publish_at):
@@ -322,15 +340,35 @@ def facebook_upload(video, title="", desc="", page_id=None, reel=False, publish_
         _graph(f"{page_id}/video_reels", params, method="POST", data=b"")
         return {"platform": "facebook", "kind": "reel", "id": vid, "page": page["name"],
                 "url": f"https://www.facebook.com/reel/{vid}", "publish_at": publish_at}
-    fields = {"title": title[:255], "description": desc[:5000], "access_token": token}
+    # Resumable upload in chunks: one POST of a 100+ MB file gets cut off mid-way
+    # ("EOF occurred in violation of protocol").
+    vbase, size = f"https://graph-video.facebook.com/{FB_VER}", video.stat().st_size
+    start = _retry(lambda: _graph(f"{page_id}/videos", {"upload_phase": "start", "file_size": size,
+                                                        "access_token": token}, method="POST", data=b"", base=vbase))
+    session, vid = start["upload_session_id"], start.get("video_id")
+    lo, hi = int(start["start_offset"]), int(start["end_offset"])
+    with video.open("rb") as f:
+        while lo < hi:
+            f.seek(lo)
+            chunk = f.read(hi - lo)
+            body, ctype = _multipart({"upload_phase": "transfer", "upload_session_id": session,
+                                      "start_offset": str(lo), "access_token": token},
+                                     "video_file_chunk", video, chunk)
+            res = _retry(lambda: _graph(f"{page_id}/videos", data=body, headers={"Content-Type": ctype},
+                                        method="POST", base=vbase))
+            lo, hi = int(res["start_offset"]), int(res["end_offset"])
+            if progress:
+                progress(lo, size)
+    fields = {"upload_phase": "finish", "upload_session_id": session, "title": title[:255],
+              "description": desc[:5000], "access_token": token}
     if publish_at:
         fields.update({"published": "false", "scheduled_publish_time": str(_unix(publish_at))})
-    body, ctype = _multipart(fields, "source", video)
-    res = _graph(f"{page_id}/videos", data=body, headers={"Content-Type": ctype}, method="POST",
-                 base=f"https://graph-video.facebook.com/{FB_VER}")
+    res = _retry(lambda: _graph(f"{page_id}/videos", method="POST", base=vbase,
+                                data=urllib.parse.urlencode(fields).encode(),
+                                headers={"Content-Type": "application/x-www-form-urlencoded"}))
     if progress:
-        progress(1, 1)
-    vid = res.get("id")
+        progress(size, size)
+    vid = vid or res.get("id")
     return {"platform": "facebook", "kind": "video", "id": vid, "page": page["name"],
             "url": f"https://www.facebook.com/{page_id}/videos/{vid}", "publish_at": publish_at}
 
