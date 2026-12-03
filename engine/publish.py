@@ -173,33 +173,48 @@ def youtube_upload(video, title, desc="", tags=None, privacy="private", publish_
             "status": status}
     token = _access_token()
     size = video.stat().st_size
-    _, headers, _ = _request(
+    _, headers, _ = _retry(lambda: _request(
         "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
         json.dumps(meta).encode("utf-8"),
         {"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=UTF-8",
-         "X-Upload-Content-Type": "video/mp4", "X-Upload-Content-Length": str(size)}, method="POST")
+         "X-Upload-Content-Type": "video/mp4", "X-Upload-Content-Length": str(size)}, method="POST"))
     session = headers.get("Location") or headers.get("location")
     if not session:
         raise PublishError("YouTube ไม่ส่งลิงก์อัปโหลดกลับมา")
-    chunk, sent, result = 8 * 1024 * 1024, 0, None
+
+    def put(data, rng):
+        """One PUT to the session: (bytes YouTube holds so far, the finished video or None)."""
+        req = urllib.request.Request(session, data=data, method="PUT", headers={
+            "Authorization": f"Bearer {token}", "Content-Length": str(len(data)), "Content-Range": rng})
+        try:
+            with urllib.request.urlopen(req, timeout=600) as r:
+                return size, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            if e.code == 308:  # more to send; Range says how much arrived
+                got = e.headers.get("Range")
+                return (int(got.split("-")[1]) + 1 if got else 0), None
+            raise PublishError(f"อัปโหลดไม่สำเร็จ HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:300]}", e.code) from None
+
+    # A dropped connection ("EOF occurred in violation of protocol") or a 5xx loses only the chunk
+    # in flight: ask YouTube how much it holds and go on from there.
+    chunk, sent, result, fails = 8 * 1024 * 1024, 0, None, 0
     with open(video, "rb") as f:
-        while sent < size:
-            data = f.read(chunk)
-            end = sent + len(data) - 1
-            req = urllib.request.Request(session, data=data, method="PUT", headers={
-                "Authorization": f"Bearer {token}", "Content-Length": str(len(data)),
-                "Content-Range": f"bytes {sent}-{end}/{size}"})
+        while result is None:
             try:
-                with urllib.request.urlopen(req, timeout=600) as r:
-                    result = json.loads(r.read())
-                    sent = size
-            except urllib.error.HTTPError as e:
-                if e.code == 308:  # more to send; Range says how much arrived
-                    rng = e.headers.get("Range")
-                    sent = int(rng.split("-")[1]) + 1 if rng else end + 1
-                    f.seek(sent)
-                else:
-                    raise PublishError(f"อัปโหลดไม่สำเร็จ HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:300]}") from None
+                f.seek(sent)
+                data = f.read(chunk)
+                sent, result = put(data, f"bytes {sent}-{sent + len(data) - 1}/{size}")
+                fails = 0
+            except (PublishError, urllib.error.URLError, OSError) as e:
+                temporary = not isinstance(e, PublishError) or e.code == 429 or (e.code or 0) >= 500
+                fails += 1
+                if not temporary or fails > 6:
+                    raise
+                time.sleep(min(60, 4 * 2 ** (fails - 1)))
+                try:
+                    sent, result = put(b"", f"bytes */{size}")
+                except (PublishError, urllib.error.URLError, OSError):
+                    pass  # keep the old offset; the next PUT will try again
             if progress:
                 progress(sent, size)
     vid = result["id"]
