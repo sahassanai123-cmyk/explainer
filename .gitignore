@@ -7,3 +7,8 @@ build/
 .env
 *.log
 .cache/
+
+# internal planning notes (kept locally, not published)
+.superpowers/
+studio/PLAN-*.md
+studio/DESIGN-*.md

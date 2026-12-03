@@ -80,7 +80,8 @@ values then apply to every later video.
 
 ## Making a video
 
-1. **Read `profile.json`.** Note `duration_sec`, `tone`, `ending`, `ending_note`, `output_dir`,
+1. **Read `profile.json`.** (`output_dir` may start with `~`, the home folder:
+   `~/Desktop/Explainer` means `C:/Users/<name>/Desktop/Explainer`.) Note `duration_sec`, `tone`, `ending`, `ending_note`, `output_dir`,
    `tts.chars_per_sec`.
 2. **Get the facts right.** For how-to topics, check the current steps, menu names and shortcuts
    (web search when unsure: UIs get renamed). Never invent numbers, benchmarks or results. A
@@ -331,7 +332,7 @@ show the real thing:
 A second style: a story told with real web photos and short real clips instead of drawings,
 like Thai football story channels (inspiration only; never copy another channel's look, logo
 or edited footage). Use it when the user asks for a real-photo story, or a Studio message
-carries `[สไตล์ สารคดี]`. Design: `studio/DESIGN-2026-12-01-documentary-style.md`.
+carries `[สไตล์ สารคดี]`.
 
 **Fixed rules**
 - At most 180 s; aim for `profile.documentary.duration_sec` (150) unless the story is small.

@@ -23,7 +23,7 @@
     "duration_sec": 150,
     "channel_handle": null
   },
-  "output_dir": "C:/Users/SuperBigz/Desktop/Explainer",
+  "output_dir": "~/Desktop/Explainer",
   "loudness_lufs": -14,
   "say_thai_only": true,
   "say_rule": "บทพูด (say) เขียนเป็นภาษาไทยล้วน คำภาษาอังกฤษให้เขียนเป็นคำอ่านทับศัพท์ เพื่อให้เสียงพากย์ออกเสียงแบบคนไทย ส่วน caption และป้ายบนจอใช้ภาษาอังกฤษตามของจริงได้",

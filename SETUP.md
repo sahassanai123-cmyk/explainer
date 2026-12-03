@@ -62,9 +62,10 @@ the fonts Kanit, Anton and Oswald.
 
 `profile.json` holds the saved defaults. Change only what belongs to the machine and leave the rest:
 
-- `output_dir`: set it to `<the user's Desktop>/Explainer` (forward slashes, for example
-  `C:/Users/<name>/Desktop/Explainer`) and create the folder. Find the Desktop with
-  `[Environment]::GetFolderPath("Desktop")`, because OneDrive may move it.
+- `output_dir`: the default `~/Desktop/Explainer` (`~` is the home folder) is right when the
+  Desktop is `C:\Users\<name>\Desktop`. Check with `[Environment]::GetFolderPath("Desktop")`: if
+  OneDrive moved it, set the full path with forward slashes instead
+  (`C:/Users/<name>/OneDrive/Desktop/Explainer`). Create the folder.
 - `channel_name` / `documentary.channel_handle`: ask the user for their channel name or @handle, or
   leave them `null`.
 - `say_glossary`: keep it. It is shared pronunciation data.

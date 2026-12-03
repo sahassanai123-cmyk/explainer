@@ -11,7 +11,11 @@ PROFILE = SKILL / "profile.json"
 
 
 def load_profile():
-    return json.loads(PROFILE.read_text(encoding="utf-8"))
+    profile = json.loads(PROFILE.read_text(encoding="utf-8"))
+    # "~/Desktop/Explainer" works on any machine: ~ is the user's home folder
+    if profile.get("output_dir"):
+        profile["output_dir"] = os.path.expanduser(profile["output_dir"]).replace("\\", "/")
+    return profile
 
 
 def load_script(project):
