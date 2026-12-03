@@ -39,7 +39,9 @@
   .bg-red .acc { color: var(--ink); }
   .rule { height: 6px; background: currentColor; transform-origin: 0 50%; }
   /* text revealed by a mask sliding up: a "slam" */
-  .reveal { overflow: hidden; padding: 0 10px 0 4px; margin-left: -4px; }
+  /* the mask is taller than the line by the font's ascent and descent, so accents, Thai tone
+     marks and descenders are never clipped and the letters stay inside their box */
+  .reveal { display: flex; overflow: hidden; padding: .34em 10px .38em 4px; margin: -.34em 0 0 -4px; }
   .reveal > span { display: inline-block; }
 
   /* photos and footage */
@@ -135,12 +137,12 @@ function slam(scene, html, x, y, cls, size, t, opts = {}) {
   const box = at(el("div", "abs reveal"), x, y);
   if (/\bbig\b/.test(cls)) html = String(html).replace(/([\u0E00-\u0E7F]+)/g, '<span class="thb">$1</span>');
   const span = el("span", cls, html);
-  span.style.fontSize = size + "px";
+  box.style.fontSize = size + "px";
   if (opts.color) span.style.color = opts.color;
   if (opts.squeeze) span.style.transform = `scaleX(${opts.squeeze})`, span.style.transformOrigin = "0 50%";
   box.appendChild(span);
   scene.appendChild(box);
-  tl.fromTo(span, { yPercent: 105 }, { yPercent: 0, duration: 10 * F, ease: OUT }, t);
+  tl.fromTo(span, { yPercent: 160 }, { yPercent: 0, duration: 10 * F, ease: OUT }, t);
   if (opts.sound !== false) sfx(opts.sound || "click", t, opts.gain || 0.5);
   return box;
 }
@@ -151,7 +153,8 @@ function fitLater(box, maxW) { FITS.push(() => fitWidth(box, maxW)); return box;
 function fitWidth(box, maxW) {
   const span = box.firstChild;
   const w = span.getBoundingClientRect().width / K;
-  if (w > maxW) span.style.fontSize = (parseFloat(span.style.fontSize) * maxW / w) + "px";
+  const host = box.classList.contains("reveal") ? box : span;
+  if (w > maxW) host.style.fontSize = (parseFloat(host.style.fontSize) * maxW / w) + "px";
 }
 function label(scene, html, x, y, t, chip) {
   const d = at(el("div", "abs label", chip ? `<span class="chip">${chip}</span>&nbsp;&nbsp;${html}` : html), x, y);
@@ -251,7 +254,9 @@ const SCENES = {
     if (s.name) label(scene, s.name, x, y2, t + 6 * F).style.fontSize = L("34px", "30px");
     if (s.years) slam(scene, s.years, x, y2 + 50, "big acc", L(96, 90), t + 10 * F, { sound: false });
     const thai = [c.setup, c.accent && `<span class="acc">${c.accent}</span>`, c.tail].filter(Boolean).join(" ");
-    if (s.line !== false && thai && thai !== s.title) {
+    // the caption may just repeat the name ("[Eminem]"); the title already shows it
+    const plain = [c.setup, c.accent, c.tail].filter(Boolean).join(" ").replace(/\s+/g, "").toUpperCase();
+    if (s.line !== false && thai && plain !== String(s.title).replace(/\s+/g, "").toUpperCase()) {
       const b2 = slam(scene, thai, x, y2 + L(190, 170), "th", L(104, 96), c.accent ? c.t : t + 14 * F, { squeeze: 0.9 });
       fitLater(b2, L(930, 920));
     }
