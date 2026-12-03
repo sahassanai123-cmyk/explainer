@@ -466,7 +466,10 @@ async function scanLayout() {
       };
       if (r.left < -4 || r.right > W + 4 || r.top < -4 || r.bottom > H + 4) { add("error", "ล้นออกนอกจอ"); continue; }
       if (el instanceof w.SVGElement) continue;
-      const box = boxOf(el, w);
+      // a decoration made only of punctuation (the big “ on a quote card) hangs outside its box
+      // on purpose, and its line box is far taller than the glyph: only the screen edge counts
+      const decor = !/[\p{L}\p{N}]/u.test(el.textContent);
+      const box = decor ? null : boxOf(el, w);
       if (box) {
         const b = box.getBoundingClientRect();
         if (r.left < b.left - 4 || r.right > b.right + 4 || r.top < b.top - 4 || r.bottom > b.bottom + 4) add("error", "ใหญ่เกินกรอบ");
