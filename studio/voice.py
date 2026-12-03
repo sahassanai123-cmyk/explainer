@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
 from common import ensure_ffmpeg, load_profile, load_script  # noqa: E402
-from tts import LEAD_IN, TAIL, char_times, duration, edge, line_voice  # noqa: E402
+from tts import LEAD_IN, TAIL, char_times, duration, edge, line_voice, song_hold  # noqa: E402
 
 GAP = 0.15  # pause between lines; the real voice reads the whole script in one breath
 
@@ -131,6 +131,10 @@ def make(project):
             parts.append((mp3, t))
         lines.append({"say": l["say"], "start": 0.0 if i == 0 else t - 0.12, "charT": charT, "silent": silent})
         t += d + GAP
+        if song_hold(l):  # the voice stops while the song's hook plays (editorial style)
+            hold, fade = song_hold(l)
+            lines[-1]["song"] = {"at": t, "hold": hold, "fade": fade}
+            t += hold
     total = t - GAP + TAIL
     for i, l in enumerate(lines):
         l["end"] = lines[i + 1]["start"] if i + 1 < len(lines) else total
@@ -147,6 +151,16 @@ def make(project):
     (build / "timeline.json").write_text(
         json.dumps({"digest": "preview", "provider": "edge", "total": total, "lines": lines},
                    ensure_ascii=False, indent=1), encoding="utf-8")
+    if any(l.get("song") for l in lines):
+        # song hooks go into the preview's voice track, so the preview plays them too
+        engine = Path(__file__).resolve().parent.parent / "engine"
+        subprocess.check_call([sys.executable, str(engine / "songs.py"), str(project),
+                               "--timeline", str(build / "timeline.json"), "--build", str(build)], cwd=engine)
+        raw = build / "voice-only.wav"
+        os.replace(build / "voice.wav", raw)
+        subprocess.check_call(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-i", str(build / "songs.wav"),
+                               "-filter_complex", "[0:a][1:a]amix=inputs=2:normalize=0:duration=first[out]",
+                               "-map", "[out]", "-ac", "2", str(build / "voice.wav")])
     silent = sum(l["silent"] for l in lines)
     print(f"preview voice: {len(lines)} lines, {silent} silent, total {total:.2f}s", file=sys.stderr)
 

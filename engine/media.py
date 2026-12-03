@@ -10,6 +10,7 @@ Where every file came from is kept in <project>/media/sources.json.
     python media.py yt      <project> "<query>" [--n 5]     YouTube search, metadata only
     python media.py yt-sheet <project> <video_url>          storyboard contact sheet with timestamps
     python media.py clip    <project> <video_url> <start> <end>   only those seconds, muted
+    python media.py song    <project> <video_url>           a song's audio (media/audio/<id>.m4a) + timed lyrics
     python media.py cutout  <project> <media/file>           person cut out of the background (PNG)
     python media.py sheet   <project> <files...>             numbered contact sheet to look at
     python media.py use     <project> <media/cand/file> <scene#> [--as <name>]
@@ -295,6 +296,36 @@ def clip(project, url, start, end):
     return {"file": rel, "start": float(start), "end": float(end), "shot": kind}
 
 
+def song(project, url):
+    """A song's audio (editorial style hooks) as media/audio/<id>.m4a, with its lyrics and their
+    times (faster-whisper) so the first sung hook can be found: {"file", "lyrics": [[start, end, text]]}."""
+    project = Path(project)
+    out_dir = project / "media" / "audio"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    vid = video_id(url)
+    out = out_dir / f"{vid}.m4a"
+    if not out.exists():
+        r = ytdlp("-f", "bestaudio", "-x", "--audio-format", "m4a", "--no-playlist", "-o", str(out_dir / f"{vid}.%(ext)s"), url)
+        if r.returncode or not out.exists():
+            raise RuntimeError((r.stderr or "").strip()[-400:] or "yt-dlp failed")
+    rel = out.relative_to(project).as_posix()
+    record(project, rel, url=url, kind="song")
+    lyr = out.with_suffix(".lyrics.json")
+    if lyr.exists():
+        lyrics = json.loads(lyr.read_text(encoding="utf-8"))
+    else:
+        from faster_whisper import WhisperModel
+        model = WhisperModel("small", device="cpu", compute_type="int8")
+        segs, _ = model.transcribe(str(out), language="en")
+        lyrics = []
+        for s in segs:
+            if s.start > 240:  # the first hook is always well inside the first four minutes
+                break
+            lyrics.append([round(s.start, 1), round(s.end, 1), s.text.strip()])
+        lyr.write_text(json.dumps(lyrics, ensure_ascii=False), encoding="utf-8")
+    return {"file": rel, "lyrics": lyrics}
+
+
 # ---- local ------------------------------------------------------------------------------------
 
 def cutout(project, rel):
@@ -411,6 +442,8 @@ def main(argv=None):
             out = yt_sheet(project, rest[0])
         elif cmd == "clip":
             out = clip(project, rest[0], rest[1], rest[2])
+        elif cmd == "song":
+            out = song(project, rest[0])
         elif cmd == "cutout":
             out = cutout(project, rest[0])
         elif cmd == "sheet":

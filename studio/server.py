@@ -269,7 +269,7 @@ def set_tweaks(slug, items, fmt=None):
         for it in items:
             x, y, s, h = it.get("x", 0), it.get("y", 0), it.get("s", 1), bool(it.get("h"))
             scene = script["lines"][it["i"]].setdefault("scene", {})
-            key = f"tweaks@{fmt or view_size(slug, script)}" if script.get("style") == "documentary" else "tweaks"
+            key = f"tweaks@{fmt or view_size(slug, script)}" if sizes_of(script) else "tweaks"
             tweaks = scene.setdefault(key, {})
             if abs(x) < 0.5 and abs(y) < 0.5 and abs(s - 1) < 0.005 and not h:
                 tweaks.pop(it["path"], None)
@@ -1033,7 +1033,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def preview_page(self, slug, version):
         style = read_json(project_dir(slug) / "script.json").get("style")
-        html = (ENGINE / ("docu.html" if style == "documentary" else "template.html")).read_text(encoding="utf-8")
+        page = {"documentary": "docu.html", "editorial": "editorial.html"}.get(style, "template.html")
+        html = (ENGINE / page).read_text(encoding="utf-8")
         tag = f'<script src="/api/p/{slug}/timeline.js?v={version}"></script>'
         # relative paths in the template (gsap, fonts) resolve against /engine/
         html = html.replace("<head>", f'<head>\n<base href="/engine/">\n{tag}', 1)

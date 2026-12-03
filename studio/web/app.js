@@ -724,10 +724,12 @@ function describe(target) {
 
 // a selected part: what it looks like to Claude, and where it sits in its scene so a drag can
 // be saved and replayed by the template
+// styles exported in both 9:16 and 16:9 (the preview shows 9:16 first, with a size switch)
+const MULTI = style => style === "documentary" || style === "editorial";
 // a scene's hand adjustments for the size on screen (a documentary keeps one set per size)
 function tweaksOf(sc) {
   if (!sc) return {};
-  return (S.state?.style === "documentary" ? sc["tweaks@" + S.info?.size] : sc.tweaks) || {};
+  return (MULTI(S.state?.style) ? sc["tweaks@" + S.info?.size] : sc.tweaks) || {};
 }
 
 function makeItem(target) {
@@ -1378,7 +1380,7 @@ function renderTop() {
   else { pill.className = "pill preview"; pill.textContent = silent ? `เสียงพรีวิว (ฟรี) · ${silent} ฉากยังเงียบ` : "เสียงพรีวิว (ฟรี)"; }
   $("voiceBtn").querySelector("span").textContent = rv.current ? "เสียงจริงล่าสุดแล้ว" : `พากย์เสียงจริง (~${rv.chars} เครดิต)`;
   $("voiceBtn").disabled = rv.current;
-  const outs = S.state.style === "documentary" ? (S.state.outputs || []).filter(o => o.url)
+  const outs = MULTI(S.state.style) ? (S.state.outputs || []).filter(o => o.url)
     : S.state.mp4 ? [{ url: S.state.mp4 }] : [];
   ["mp4Link", "mp4Link2"].forEach((id, k) => {
     const o = outs[k];
@@ -1475,7 +1477,7 @@ async function runJob(kind, busyText, doneText) {
     else status(doneText);
     $("draftBtn").disabled = false;
     await loadState(); renderScenes(); await refreshPreview();
-    const firstOut = S.state.style === "documentary" ? (S.state.outputs || []).find(o => o.url)?.url : S.state.mp4;
+    const firstOut = MULTI(S.state.style) ? (S.state.outputs || []).find(o => o.url)?.url : S.state.mp4;
     if (job.ok && kind === "render" && firstOut) window.open(firstOut, "_blank");
     if (job.ok && kind === "draft" && S.state.draft) window.open(S.state.draft, "_blank");
   } catch (e) { $("statusStop").hidden = true; status(e.message, true); renderTop(); renderIssues(); }
@@ -1691,13 +1693,14 @@ async function newClipDialog(k = 0) {
     <div class="styleRow">
       <button type="button" data-s="explainer" class="on"><b>อธิบาย</b><small>กราฟิกวาดเคลื่อนไหว ขนาดเดียว</small></button>
       <button type="button" data-s="documentary"><b>สารคดี</b><small>ภาพและคลิปจริง ออกทั้ง 9:16 และ 16:9 ไม่เกิน 3 นาที</small></button>
+      <button type="button" data-s="editorial"><b>นิตยสาร</b><small>ประวัติศิลปิน/เพลง คอลลาจกริด ออกทั้ง 9:16 และ 16:9 ใส่ท่อนฮุกเพลงจริง</small></button>
     </div>
     <div class="presets">${PRESETS.map((p, i) => `<button type="button" class="preset${i === k ? " on" : ""}" data-k="${i}">${shapeOf(p.w, p.h, 40)}<b>${p.name}</b><small>${p.use}</small></button>`).join("")}</div>
     <div class="detail">
       <label>หัวข้อคลิป</label><textarea id="ncTopic" placeholder="เช่น วิธีล้างแคช Chrome, ทำไมเมสซี่ได้บัลลงดอร์ 8 ครั้ง"></textarea>
       <div class="two sizeOnly"><div><label>กว้าง (px)</label><input id="ncW" type="number" min="320" max="3840"></div><div><label>สูง (px)</label><input id="ncH" type="number" min="320" max="3840"></div></div>
       <div class="sizeOnly"><label>แนว</label><div class="orient"><button type="button" data-o="p">${icon("portrait")}ตั้ง</button><button type="button" data-o="l">${icon("landscape")}นอน</button></div></div>
-      <div><label>ความยาว</label><select id="ncLen"><option value="">ตามค่าเริ่มต้น</option><option>30</option><option>45</option><option>60</option><option>90</option><option>120</option></select></div>
+      <div><label>ความยาว</label><select id="ncLen"><option value="">ตามค่าเริ่มต้น</option>${[30, 45, 60, 90, 120, 150, 180].map(v => `<option value="${v}">${v < 60 ? v + " วินาที" : v % 60 ? `${Math.floor(v / 60)} นาที ${v % 60} วินาที` : `${v / 60} นาที`}</option>`).join("")}</select></div>
     </div></div>`;
   const go = ask({ title: "สร้างคลิปใหม่", icon: "plus", body, actions: [{ label: "ยกเลิก" }, { label: "สร้าง", primary: true, icon: "sparkle", value: true }] });
   $("dialog").classList.add("wide");
@@ -1711,7 +1714,8 @@ async function newClipDialog(k = 0) {
   for (const b of $("dialogBody").querySelectorAll(".styleRow button")) b.onclick = () => {
     style = b.dataset.s;
     for (const x of $("dialogBody").querySelectorAll(".styleRow button")) x.classList.toggle("on", x === b);
-    $("dialogBody").querySelector(".newDlg").classList.toggle("docu", style === "documentary");
+    // documentary and editorial go out in both sizes, so they carry no size of their own
+    $("dialogBody").querySelector(".newDlg").classList.toggle("docu", style !== "explainer");
   };
   $("ncW").oninput = () => { w = +$("ncW").value || w; sync(); };
   $("ncH").oninput = () => { h = +$("ncH").value || h; sync(); };
@@ -1743,7 +1747,8 @@ async function createClip(topic, len, w, h, style = "explainer") {
   $("newBtn").disabled = true;
   try {
     // a documentary always goes out in both sizes, so it carries no size of its own
-    const size = style === "documentary" ? " [สไตล์ สารคดี]" : w === 1080 && h === 1920 ? "" : ` [ขนาด ${w}x${h}]`;
+    const size = style === "documentary" ? " [สไตล์ สารคดี]" : style === "editorial" ? " [สไตล์ นิตยสาร]"
+      : w === 1080 && h === 1920 ? "" : ` [ขนาด ${w}x${h}]`;
     const job = await api("/api/chat", { method: "POST", body: { slug: null, text: topic + (len ? ` (ความยาว ${len} วินาที)` : "") + size } });
     $("createStop").hidden = false;
     $("createStop").onclick = () => api(`/api/jobs/${job.id}/stop`, { method: "POST" });
@@ -1926,7 +1931,7 @@ const startSlug = new URLSearchParams(location.search).get("p");
 const sizeName = z => ({ "1080x1920": "9:16", "1920x1080": "16:9" }[z] || z.replace("x", "×"));
 function renderFmtSwitch() {
   const box = $("fmtSwitch");
-  const sizes = S.info?.style === "documentary" ? S.info.formats || [] : [];
+  const sizes = MULTI(S.info?.style) ? S.info.formats || [] : [];
   box.hidden = sizes.length < 2;
   box.innerHTML = sizes.map(z => `<button type="button" class="ghost sm${z === S.info.size ? " on" : ""}" data-z="${z}" title="ดูและจัดชิ้นส่วนในขนาด ${z.replace("x", "×")}">${sizeName(z)}</button>`).join("");
   for (const b of box.children) b.onclick = async () => {
@@ -1985,14 +1990,14 @@ async function pickCandidate(i) {
 
 // drop a picture or clip on the preview: it goes into the scene on screen
 $("stageWrap").addEventListener("dragover", e => {
-  if (S.state?.style !== "documentary" || ![...e.dataTransfer.types].includes("Files")) return;
+  if (!MULTI(S.state?.style) || ![...e.dataTransfer.types].includes("Files")) return;
   e.preventDefault();
   $("stageWrap").classList.add("dropping");
 });
 $("stageWrap").addEventListener("dragleave", () => $("stageWrap").classList.remove("dropping"));
 $("stageWrap").addEventListener("drop", e => {
   $("stageWrap").classList.remove("dropping");
-  if (S.state?.style !== "documentary" || !e.dataTransfer.files.length) return;
+  if (!MULTI(S.state?.style) || !e.dataTransfer.files.length) return;
   e.preventDefault();
   uploadMedia(S.cur, e.dataTransfer.files[0]);
 });

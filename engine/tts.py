@@ -135,6 +135,15 @@ GAP = 0.3  # pause between lines spoken by different voices
 NARRATOR_GAP = 0.15  # between one narrator's lines; each clip already ends on a short breath
 
 
+def song_hold(line):
+    """A line may end on a song's hook: the voice stops and the hook plays for `hold` seconds,
+    then fades out over `fade` while the next line is already speaking. Returns (hold, fade) or None."""
+    song = line.get("song")
+    if not song:
+        return None
+    return float(song.get("hold", 4)), float(song.get("fade", 1))
+
+
 def line_voice(tts, cast, line):
     """Provider settings for the voice that speaks this line (cast member or the narrator)."""
     provider = tts["provider"]
@@ -152,6 +161,10 @@ def estimate(script, tts, build):
         charT = [t + i / cps for i in range(len(l["say"]))]
         lines.append({"say": l["say"], "start": start, "charT": charT})
         t += len(l["say"]) / cps + (GAP if script.get("cast") else 1 / cps)
+        if song_hold(l):
+            hold, fade = song_hold(l)
+            lines[-1]["song"] = {"at": t, "hold": hold, "fade": fade}
+            t += hold
     total = t + TAIL
     for i, l in enumerate(lines):
         l["end"] = lines[i + 1]["start"] if i + 1 < len(lines) else total
@@ -280,6 +293,10 @@ def per_line(script, tts, cast, build):
         lines.append({"say": l["say"], "start": 0.0 if i == 0 else t - 0.12, "charT": charT})
         parts.append((mp3, t))
         t += d + gap
+        if song_hold(l):
+            hold, fade = song_hold(l)
+            lines[-1]["song"] = {"at": t, "hold": hold, "fade": fade}
+            t += hold
     total = t - gap + TAIL
     for i, l in enumerate(lines):
         l["end"] = lines[i + 1]["start"] if i + 1 < len(lines) else total
@@ -310,8 +327,11 @@ def main():
     full = " ".join(says)
     provider = tts["provider"]
     split = bool(cast) or provider == "elevenlabs"
+    holds = [song_hold(l) for l in script["lines"]]
+    split = split or any(holds)  # song breaks need the per-line voice
     voices = [line_voice(tts, cast, l) for l in script["lines"]] if split else tts[provider]
-    digest = hashlib.sha256(json.dumps([says if split else full, provider, voices], ensure_ascii=False)
+    digest = hashlib.sha256(json.dumps([says if split else full, provider, voices] + ([holds] if any(holds) else []),
+                                       ensure_ascii=False)
                             .encode()).hexdigest()[:16]
     tl_path = build / "timeline.json"
     if not force and tl_path.exists() and (build / "voice.wav").exists():

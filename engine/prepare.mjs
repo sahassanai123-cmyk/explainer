@@ -16,7 +16,7 @@ export function loadProfile() {
 
 // The page a project is built with: real-photo documentaries have their own template.
 export function templateFor(script) {
-  return script.style === "documentary" ? "docu.html" : "template.html";
+  return { documentary: "docu.html", editorial: "editorial.html" }[script.style] || "template.html";
 }
 
 // Hand adjustments for one video size. A documentary is exported in several sizes, so its
@@ -42,7 +42,9 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
   if (timeline.lines.length !== script.lines.length) {
     throw new Error("script.json lines changed since the voice was made; run tts.py first");
   }
-  timeline.lines = timeline.lines.map((l, i) => ({ ...script.lines[i], say: l.say, start: l.start, end: l.end, charT: l.charT }));
+  timeline.lines = timeline.lines.map((l, i) => ({ ...script.lines[i], say: l.say, start: l.start, end: l.end, charT: l.charT,
+    songAt: l.song }));
+  timeline.theme = script.theme || null;
   // speaker names for story subtitles
   timeline.channel_name = script.channel_name;
   // documentary: the @handle burned into every frame, and whether 16:9 shows subtitles
@@ -68,6 +70,7 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
     Object.values(o).forEach(mediaUrls);
   }
   const docu = script.style === "documentary";
+  const editorial = script.style === "editorial";
   // media.py analyze: is a picture a close-up, and where is its subject (hand settings win)
   const analysisFile = path.join(project, "media", "analysis.json");
   const analysis = existsSync(analysisFile) ? JSON.parse(readFileSync(analysisFile, "utf8")) : {};
@@ -80,7 +83,7 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
   }
   for (const l of timeline.lines) {
     mediaUrls(l.scene);
-    l.scene.tweaks = tweaksFor(l.scene, profile.format.width, profile.format.height, docu);
+    l.scene.tweaks = tweaksFor(l.scene, profile.format.width, profile.format.height, docu || editorial);
   }
 
   // Illustrations are inlined, so their parts can be animated by id.
@@ -101,7 +104,7 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
     const s = l.scene;
     // explainer "video" scenes, and documentary clip/full scenes whose media is a video
     const clipFile = s.type === "video" ? s.src
-      : ["clip", "full", "number", "quote"].includes(s.type) && /\.(mp4|webm|mov|mkv|gif)$/i.test(s.media || "") ? s.media : null;
+      : (editorial || ["clip", "full", "number", "quote"].includes(s.type)) && /\.(mp4|webm|mov|mkv|gif)$/i.test(s.media || "") ? s.media : null;
     if (!clipFile || !existsSync(path.resolve(project, clipFile))) continue;
     ensureFfmpeg();
     const src = path.resolve(project, clipFile);

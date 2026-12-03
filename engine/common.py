@@ -18,28 +18,14 @@ def load_script(project):
     return json.loads((Path(project) / "script.json").read_text(encoding="utf-8"))
 
 
-def doc_sizes(script):
-    """A documentary's sizes as "WxH", primary first (both 9:16 and 16:9 when it lists none);
-    [] for an explainer."""
-    if script.get("style") != "documentary":
-        return []
-    formats = script.get("formats") or [{"width": 1080, "height": 1920}, {"width": 1920, "height": 1080}]
-    return [f"{f['width']}x{f['height']}" for f in formats]
+# styles exported in several sizes from one script and one voice (9:16 first, then 16:9)
+MULTI_SIZE = ("documentary", "editorial")
 
 
 def doc_sizes(script):
-    """A documentary's sizes as "WxH", primary first (both 9:16 and 16:9 when it lists none);
-    [] for an explainer."""
-    if script.get("style") != "documentary":
-        return []
-    formats = script.get("formats") or [{"width": 1080, "height": 1920}, {"width": 1920, "height": 1080}]
-    return [f"{f['width']}x{f['height']}" for f in formats]
-
-
-def doc_sizes(script):
-    """A documentary's sizes as "WxH", primary first (both 9:16 and 16:9 when it lists none);
-    [] for an explainer."""
-    if script.get("style") != "documentary":
+    """A documentary's or editorial's sizes as "WxH", primary first (both 9:16 and 16:9 when it
+    lists none); [] for an explainer."""
+    if script.get("style") not in MULTI_SIZE:
         return []
     formats = script.get("formats") or [{"width": 1080, "height": 1920}, {"width": 1920, "height": 1080}]
     return [f"{f['width']}x{f['height']}" for f in formats]

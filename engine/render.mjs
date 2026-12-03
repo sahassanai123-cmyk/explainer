@@ -7,7 +7,7 @@
 //                                                    -> studio draft: half size, any voice, own file
 import { chromium } from "playwright-core";
 import { spawn, spawnSync } from "node:child_process";
-import { realpathSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { ensureFfmpeg } from "./tools.mjs";
 import { prepare, templateFor } from "./prepare.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -83,7 +83,7 @@ if (stills) {
   const outArg = process.argv.indexOf("--out");
   // a documentary is exported once per size, so its files carry the size
   const out = outArg > 0 ? path.resolve(process.argv[outArg + 1])
-    : path.join(PROJECT, script.style === "documentary" ? `${name}-${W}x${H}.mp4` : `${name}.mp4`);
+    : path.join(PROJECT, ["documentary", "editorial"].includes(script.style) ? `${name}-${W}x${H}.mp4` : `${name}.mp4`);
   const vArg = process.argv.indexOf("--voice");
   const voice = vArg > 0 ? path.resolve(process.argv[vArg + 1]) : path.join(BUILD, "voice.wav");
   const frames = Math.round(timeline.total * FPS);
@@ -120,10 +120,13 @@ if (stills) {
   }));
   const list = path.join(BUILD, "segments.txt");
   writeFileSync(list, segs.filter(Boolean).map(s => `file '${s.replace(/\\/g, "/")}'`).join("\n"));
+  // song hooks (songs.py) ride on their own track when the script has any
+  const songs = path.join(BUILD, "songs.wav");
+  const withSongs = script.lines.some(l => l.song) && existsSync(songs);
   const join = spawnSync("ffmpeg", [
     "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", list,
-    "-i", voice, "-i", path.join(BUILD, "sfx.wav"),
-    "-filter_complex", `[1:a][2:a]amix=inputs=2:normalize=0,loudnorm=I=${profile.loudness_lufs}:TP=-1:LRA=11[a]`,
+    "-i", voice, "-i", path.join(BUILD, "sfx.wav"), ...(withSongs ? ["-i", songs] : []),
+    "-filter_complex", `${withSongs ? "[1:a][2:a][3:a]amix=inputs=3" : "[1:a][2:a]amix=inputs=2"}:normalize=0,loudnorm=I=${profile.loudness_lufs}:TP=-1:LRA=11[a]`,
     "-map", "0:v", "-map", "[a]", "-c:v", "copy",
     "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
     "-frames:v", String(frames), "-shortest", "-movflags", "+faststart", out,

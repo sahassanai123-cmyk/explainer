@@ -227,6 +227,71 @@ def check_documentary(project, profile, script):
     return errors, warnings, chars, est
 
 
+# Editorial videos (script.json "style": "editorial"): magazine collage, 16:9, real footage and song hooks.
+EDITORIAL_SCENES = {"cover": [], "title": ["title"], "photo": ["media"], "footage": ["media"], "song": ["media"],
+                    "number": ["value"], "type": [], "cta": []}
+EDITORIAL_MAX_SEC = 180
+
+
+def check_editorial(project, profile, script):
+    errors, warnings = [], []
+    project = Path(project)
+    lines = script.get("lines", [])
+    src_file = project / "media" / "sources.json"
+    sources = json.loads(src_file.read_text(encoding="utf-8")) if src_file.is_file() else {}
+    cps = profile["tts"].get("chars_per_sec", 13)
+    hold = 0.0
+    for n, line in enumerate(lines, 1):
+        say, cap, s = line.get("say", ""), line.get("caption", ""), line.get("scene", {})
+        where, t = f"line {n}", s.get("type")
+        if not say:
+            errors.append(f"{where}: needs say")
+        if profile.get("say_thai_only"):
+            for phrase, hint in latin_problems(say, profile.get("say_glossary", {})):
+                fix = f"write it as \"{hint}\"" if hint else "write how it sounds in Thai"
+                errors.append(f"{where}: say has English \"{phrase}\"; {fix}")
+        if t not in EDITORIAL_SCENES:
+            errors.append(f"{where}: unknown scene type {t!r}; use one of {', '.join(EDITORIAL_SCENES)}")
+            continue
+        for field in EDITORIAL_SCENES[t]:
+            if not s.get(field):
+                errors.append(f"{where}: {t} scene needs \"{field}\"")
+        accents = re.findall(r"\[([^\]]+)\]", cap)
+        if len(accents) > 1:
+            errors.append(f"{where}: caption has {len(accents)} [accent] parts; use at most one")
+        if accents and (line.get("accentCue") or accents[0]) not in say:
+            errors.append(f"{where}: accent cue \"{line.get('accentCue') or accents[0]}\" is not in say; set accentCue")
+        for k in ("cue", "titleCue", "stampCue"):
+            if s.get(k) and s[k] not in say:
+                errors.append(f"{where}: {k} \"{s[k]}\" is not in say")
+        for p in s.get("pills", []):
+            if p.get("cue") and p["cue"] not in say:
+                errors.append(f"{where}: pill cue \"{p['cue']}\" is not in say")
+        for holder in (s, s.get("sticker") or {}):
+            m = holder.get("media")
+            if not m:
+                continue
+            if not media_ok(project / m):
+                errors.append(f"{where}: {m} is missing or not a readable picture")
+            elif m not in sources and not m.startswith("assets/"):
+                warnings.append(f"{where}: {m} has no source in media/sources.json")
+        song = line.get("song")
+        if song:
+            if not (project / song.get("media", "")).is_file():
+                errors.append(f"{where}: song file {song.get('media')} not found")
+            h = float(song.get("hold", 4))
+            if not 2 <= h <= 6:
+                warnings.append(f"{where}: song hold {h}s; a hook of 3-5 s keeps the pace")
+            hold += h
+            if t != "song":
+                warnings.append(f"{where}: a line with a song hook usually uses the song scene")
+    chars = sum(len(l.get("say", "")) for l in lines) + max(0, len(lines) - 1)
+    est = chars / cps + 1.5 + hold
+    if est > EDITORIAL_MAX_SEC:
+        errors.append(f"about {est:.0f}s with song hooks: longer than {EDITORIAL_MAX_SEC}s; cut lines")
+    return errors, warnings, chars, est
+
+
 def report(lines, errors, warnings, chars, est, profile):
     for w in warnings:
         print("WARN ", w)
@@ -248,6 +313,9 @@ def main():
         errors.append("script has no lines")
     if script.get("style") == "documentary":
         e, w, chars, est = check_documentary(project, profile, script)
+        report(lines, errors + e, w, chars, est, profile)
+    if script.get("style") == "editorial":
+        e, w, chars, est = check_editorial(project, profile, script)
         report(lines, errors + e, w, chars, est, profile)
 
     prev = None

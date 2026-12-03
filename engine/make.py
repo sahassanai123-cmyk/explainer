@@ -77,6 +77,7 @@ def main():
     else:
         run(sys.executable, "tts.py", str(project), *(["--force"] if "--force-voice" in flags else []))
 
+    run(sys.executable, "songs.py", str(project))
     build = build_dir(project)
     timeline = json.loads((build / "timeline.json").read_text(encoding="utf-8"))
     fps = load_profile()["format"]["fps"]

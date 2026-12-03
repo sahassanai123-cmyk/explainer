@@ -1,6 +1,6 @@
 ---
 name: explainer
-description: Make a short vertical Thai explainer video (dark motion-graphics style, ElevenLabs voice, synced kinetic captions and sound effects) from just a topic. Use for "/explainer <topic>", "ทำคลิปอธิบาย ...", or when the user asks to change the saved video defaults (font, length, voice, colours, ending).
+description: Make a short Thai explainer video (dark motion-graphics style, a real-photo documentary, or an editorial magazine-collage music-history clip with real song hooks; ElevenLabs voice, synced kinetic captions and sound effects) from just a topic. Use for "/explainer <topic>", "ทำคลิปอธิบาย ...", artist or song history clips, or when the user asks to change the saved video defaults (font, length, voice, colours, ending).
 ---
 
 # /explainer
@@ -418,6 +418,50 @@ missing pictures, unreadable files, files without a source, over-long text, over
 `python studio/snap.py <project> <scenes>` (both sizes) and Read every still: faces right, no
 text out of its box, nothing under the subtitles. `make.py` renders `<name>-1080x1920.mp4` and
 `<name>-1920x1080.mp4`; `make.py --preview` writes `build/preview-<size>.png`.
+
+## Editorial videos (magazine collage, music history)
+
+A third style for an artist's, band's or song's story: a magazine page on a dotted grid, paper /
+black / one band colour, big condensed type (Anton for Latin, Kanit Black for Thai), halftone and
+duotone photos, white-bordered stickers, real MV footage, and **the real song's hook** whenever a
+famous song is named. Use it when the user asks for this look or a Studio message carries
+`[สไตล์ นิตยสาร]`. Template: `engine/editorial.html`.
+
+**Fixed rules**
+- Like a documentary, every project exports **both** 1080x1920 (first; the Studio previews it by
+  default) and 1920x1080 from one script and one voice: script.json `"style": "editorial"`,
+  `"formats": [{"width": 1080, "height": 1920}, {"width": 1920, "height": 1080}]` (the default when
+  omitted). The template has its own layout for each shape; hand tweaks are kept per size
+  (`tweaks@1080x1920`). Check both sizes with snap.py.
+- At most 180 s (`check.py` counts the song breaks too); the length the user picked, else about 75 s.
+- `"theme": {"paper", "ink", "accent"}` in the artist's colours (2Pac: cream / black / bandana red).
+- **Song hooks.** A line that names a famous song ends on the song's name, and carries
+  `"song": {"media": "media/audio/<id>.m4a", "start": <s>, "hold": 4, "fade": 1, "gain": 0.6}`.
+  The voice stops after the line, the hook plays at full level for `hold` seconds (3–5), then fades
+  out over `fade` while the next line is already speaking (`tts.py` leaves the gap, `songs.py`
+  builds `build/songs.wav`, `render.mjs` mixes it; the Studio preview plays it too). Pick the
+  **first** time the hook is sung, not a repeat: `python engine/media.py song <project> <url>`
+  downloads the official audio and prints its lyrics with times. Use the scene type `song` there.
+- No subtitles: the words on screen are the caption (`setup [accent] tail`) and labels.
+- Footage: official MVs, live and interview clips only (`media.py yt / yt-sheet / clip`); stills are
+  frames cut from those clips (record them in `media/sources.json`) or free photos from Commons.
+
+**Scene types** (all take `label` (red chip) + `labelSub`, `media` (picture or clip), `focus`,
+`start`/`end` for clips, `bg`: `paper`/`dark`/`red` to override the default)
+
+| type | default bg | use for | fields |
+|---|---|---|---|
+| `cover` | dark | the hook | `rows` (stacked Thai lines; the caption's accent comes below, huge), `stamp` + `stampCue`, `fig` (small caption under the sticker) |
+| `title` | paper | the name reveal | `title` (huge Latin), `titleCue`, `name`, `years`; duotone photo on the left half |
+| `photo` | paper | a fact with a picture | `side`: `left`/`right`, `tone` (`ht` halftone, `duo`, `mono`, `color`), `fig` |
+| `footage` | dark | real footage full screen | `tone` (default `mono`) |
+| `song` | dark | the song moment (with `"song"` on the line) | `title`, `year`; a record spins, the title slams in on the accent, flashes when the hook hits |
+| `number` | red | one big number counting up | `value`, `cue`, `rows` (two Thai lines), optional sticker `media`, `fig` |
+| `type` | dark | words only (dates, turning points) | the caption's accent is huge; optional small sticker `media` |
+| `cta` | paper | the ending | `pills: [{text, cue}]` (comment / follow), optional sticker `media` |
+
+Cuts are a red-and-black panel wipe with a whoosh. Thai inside a Latin display line is set in Kanit
+Black automatically. Check every scene with `python studio/snap.py <project> <n...>`.
 
 ## Troubleshooting
 
