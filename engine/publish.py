@@ -1,0 +1,441 @@
+"""Post finished videos to YouTube (and, later, Facebook) through their official APIs.
+
+    python publish.py youtube-login                 sign in once in the browser (opens Google's page)
+    python publish.py youtube-status                which channel is connected
+    python publish.py youtube <video.mp4> --title "..." [--desc "..."] [--tags a,b] [--privacy private|unlisted|public]
+                      [--publish-at 2026-12-05T19:00:00+07:00] [--thumb cover.jpg] [--made-for-kids]
+
+    python publish.py facebook-setup                trade facebook_app.json's user token for Page tokens
+    python publish.py facebook-status               the connected Pages
+    python publish.py facebook-default <page_id>    the Page to post to by default
+    python publish.py facebook <video.mp4> [--page id] [--reel] [--title "..."] [--desc "..."] [--publish-at ISO]
+
+Keys never live in the skill folder: everything is kept in %USERPROFILE%\\.explainer\\
+  youtube_client.json   the OAuth "Desktop app" client the user downloaded from Google Cloud
+  youtube_token.json    the refresh token this script saves after sign-in
+
+Every command prints one JSON object; on failure {"error": ...} and exit code 1.
+Uploads from a Google Cloud project YouTube has not audited stay private whatever --privacy says;
+the user changes them to public in YouTube Studio (or applies for the audit).
+"""
+import base64
+import hashlib
+import http.server
+import json
+import mimetypes
+import os
+import secrets
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+from pathlib import Path
+
+HOME = Path(os.environ.get("EXPLAINER_KEYS") or Path.home() / ".explainer")
+YT_CLIENT = HOME / "youtube_client.json"
+YT_TOKEN = HOME / "youtube_token.json"
+YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
+AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+
+class PublishError(RuntimeError):
+    pass
+
+
+def _request(url, data=None, headers=None, method=None, timeout=60):
+    req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = r.read()
+            return r.status, dict(r.headers), body
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", "replace")
+        try:
+            msg = json.loads(body).get("error", {})
+            msg = msg.get("message") if isinstance(msg, dict) else msg
+        except ValueError:
+            msg = body[:300]
+        raise PublishError(f"HTTP {e.code}: {msg}") from None
+
+
+def _client():
+    if not YT_CLIENT.exists():
+        raise PublishError(f"ไม่พบ {YT_CLIENT}: ดาวน์โหลด OAuth client (Desktop app) จาก Google Cloud มาไว้ที่นี่")
+    data = json.loads(YT_CLIENT.read_text(encoding="utf-8"))
+    return data.get("installed") or data.get("web")
+
+
+# ---- sign-in (OAuth for installed apps: loopback redirect + PKCE) --------------------------------
+
+def youtube_login(timeout=300):
+    """Open Google's sign-in page; the user picks the channel's account and allows uploading.
+    The redirect lands on a one-shot local server, and the refresh token is saved."""
+    c = _client()
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    state = secrets.token_urlsafe(16)
+    got = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            if q.get("state", [None])[0] != state:
+                self.send_response(400); self.end_headers(); return
+            got.update({k: v[0] for k, v in q.items()})
+            ok = "code" in got
+            page = ("<h2>เชื่อม YouTube แล้ว ปิดหน้านี้ได้เลย</h2>" if ok
+                    else f"<h2>ไม่สำเร็จ: {got.get('error', '')}</h2>")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(f"<html><body style='font-family:sans-serif;padding:40px'>{page}</body></html>".encode("utf-8"))
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    redirect = f"http://127.0.0.1:{srv.server_port}"
+    url = AUTH_URL + "?" + urllib.parse.urlencode({
+        "client_id": c["client_id"], "redirect_uri": redirect, "response_type": "code", "scope": YT_SCOPES,
+        "access_type": "offline", "prompt": "consent", "state": state,
+        "code_challenge": challenge, "code_challenge_method": "S256"})
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    webbrowser.open(url)
+    print(json.dumps({"status": "waiting", "message": "เปิดหน้าเข้าสู่ระบบ Google ในเบราว์เซอร์แล้ว", "url": url}, ensure_ascii=False), flush=True)
+    end = time.time() + timeout
+    while not got and time.time() < end:
+        time.sleep(0.3)
+    srv.shutdown()
+    if "code" not in got:
+        raise PublishError("ไม่ได้รับสิทธิ์: " + (got.get("error") or "หมดเวลา"))
+    _, _, body = _request(TOKEN_URL, urllib.parse.urlencode({
+        "code": got["code"], "client_id": c["client_id"], "client_secret": c.get("client_secret", ""),
+        "redirect_uri": redirect, "grant_type": "authorization_code", "code_verifier": verifier}).encode(),
+        {"Content-Type": "application/x-www-form-urlencoded"})
+    tok = json.loads(body)
+    if "refresh_token" not in tok:
+        raise PublishError("Google ไม่ส่ง refresh token มา ลองเชื่อมใหม่อีกครั้ง")
+    HOME.mkdir(parents=True, exist_ok=True)
+    YT_TOKEN.write_text(json.dumps({"refresh_token": tok["refresh_token"], "saved": int(time.time())}), encoding="utf-8")
+    return youtube_status()
+
+
+def _access_token():
+    if not YT_TOKEN.exists():
+        raise PublishError("ยังไม่ได้เชื่อม YouTube: รัน youtube-login ก่อน")
+    c = _client()
+    refresh = json.loads(YT_TOKEN.read_text(encoding="utf-8"))["refresh_token"]
+    try:
+        _, _, body = _request(TOKEN_URL, urllib.parse.urlencode({
+            "client_id": c["client_id"], "client_secret": c.get("client_secret", ""),
+            "refresh_token": refresh, "grant_type": "refresh_token"}).encode(),
+            {"Content-Type": "application/x-www-form-urlencoded"})
+    except PublishError as e:
+        if "invalid_grant" in str(e) or "400" in str(e):
+            raise PublishError("สิทธิ์ YouTube หมดอายุ (แอปโหมดทดสอบต้องเชื่อมใหม่ทุก 7 วัน): เชื่อม YouTube อีกครั้ง") from None
+        raise
+    return json.loads(body)["access_token"]
+
+
+def youtube_status():
+    token = _access_token()
+    _, _, body = _request("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
+                          headers={"Authorization": f"Bearer {token}"})
+    items = json.loads(body).get("items", [])
+    if not items:
+        return {"connected": True, "channel": None, "note": "บัญชีนี้ยังไม่มีช่อง YouTube"}
+    ch = items[0]
+    return {"connected": True, "channel": ch["snippet"]["title"], "channel_id": ch["id"]}
+
+
+# ---- upload --------------------------------------------------------------------------------------
+
+def youtube_upload(video, title, desc="", tags=None, privacy="private", publish_at=None, thumb=None,
+                   made_for_kids=False, category="22", progress=None):
+    """Resumable upload of one video. publish_at (RFC 3339) schedules it: the video stays private
+    until then and YouTube makes it public at that time."""
+    video = Path(video)
+    if not video.is_file():
+        raise PublishError(f"ไม่พบไฟล์ {video}")
+    title = title.strip()[:100] or video.stem
+    status = {"privacyStatus": "private" if publish_at else privacy, "selfDeclaredMadeForKids": bool(made_for_kids)}
+    if publish_at:
+        status["publishAt"] = publish_at
+    meta = {"snippet": {"title": title, "description": desc[:5000], "tags": [t.strip() for t in (tags or []) if t.strip()][:30],
+                        "categoryId": category, "defaultLanguage": "th", "defaultAudioLanguage": "th"},
+            "status": status}
+    token = _access_token()
+    size = video.stat().st_size
+    _, headers, _ = _request(
+        "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
+        json.dumps(meta).encode("utf-8"),
+        {"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=UTF-8",
+         "X-Upload-Content-Type": "video/mp4", "X-Upload-Content-Length": str(size)}, method="POST")
+    session = headers.get("Location") or headers.get("location")
+    if not session:
+        raise PublishError("YouTube ไม่ส่งลิงก์อัปโหลดกลับมา")
+    chunk, sent, result = 8 * 1024 * 1024, 0, None
+    with open(video, "rb") as f:
+        while sent < size:
+            data = f.read(chunk)
+            end = sent + len(data) - 1
+            req = urllib.request.Request(session, data=data, method="PUT", headers={
+                "Authorization": f"Bearer {token}", "Content-Length": str(len(data)),
+                "Content-Range": f"bytes {sent}-{end}/{size}"})
+            try:
+                with urllib.request.urlopen(req, timeout=600) as r:
+                    result = json.loads(r.read())
+                    sent = size
+            except urllib.error.HTTPError as e:
+                if e.code == 308:  # more to send; Range says how much arrived
+                    rng = e.headers.get("Range")
+                    sent = int(rng.split("-")[1]) + 1 if rng else end + 1
+                    f.seek(sent)
+                else:
+                    raise PublishError(f"อัปโหลดไม่สำเร็จ HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:300]}") from None
+            if progress:
+                progress(sent, size)
+    vid = result["id"]
+    out = {"platform": "youtube", "id": vid, "url": f"https://youtu.be/{vid}",
+           "privacy": result.get("status", {}).get("privacyStatus"), "publish_at": publish_at}
+    if thumb and Path(thumb).is_file():
+        try:
+            _request(f"https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={vid}",
+                     Path(thumb).read_bytes(),
+                     {"Authorization": f"Bearer {token}", "Content-Type": mimetypes.guess_type(str(thumb))[0] or "image/jpeg"},
+                     method="POST")
+            out["thumbnail"] = True
+        except PublishError as e:  # custom thumbnails need a verified channel
+            out["thumbnail_error"] = str(e)
+    return out
+
+
+# ---- Facebook Page (Graph API) -------------------------------------------------------------------
+# facebook_app.json: {"app_id", "app_secret", "user_token"} the user fills in once (user_token from
+# Graph API Explorer with pages_show_list, pages_read_engagement, pages_manage_posts). facebook-setup
+# trades it for Page tokens that do not expire, saves them in facebook_token.json and blanks the
+# short-lived user token.
+FB_VER = "v25.0"
+FB_APP = HOME / "facebook_app.json"
+FB_TOKEN = HOME / "facebook_token.json"
+GRAPH = f"https://graph.facebook.com/{FB_VER}"
+
+
+def _graph(path, params=None, method="GET", data=None, headers=None, base=GRAPH):
+    url = f"{base}/{path.lstrip('/')}"
+    if params:
+        url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
+    _, _, body = _request(url, data=data, headers=headers, method=method, timeout=600)
+    return json.loads(body or b"{}")
+
+
+def facebook_setup():
+    if not FB_APP.exists():
+        raise PublishError(f"ไม่พบ {FB_APP}")
+    app = json.loads(FB_APP.read_text(encoding="utf-8"))
+    if not all(app.get(k) for k in ("app_id", "app_secret", "user_token")):
+        raise PublishError("facebook_app.json ต้องมี app_id, app_secret และ user_token")
+    long = _graph("oauth/access_token", {"grant_type": "fb_exchange_token", "client_id": app["app_id"],
+                                          "client_secret": app["app_secret"], "fb_exchange_token": app["user_token"]})
+    pages = _graph("me/accounts", {"fields": "id,name,access_token,tasks", "access_token": long["access_token"]}).get("data", [])
+    pages = [{"id": p["id"], "name": p["name"], "token": p["access_token"]} for p in pages if p.get("access_token")]
+    if not pages:
+        raise PublishError("ไม่พบเพจ: บัญชีนี้ต้องเป็นแอดมินของเพจ และตอนสร้างโทเค็นต้องเลือกเพจนั้นด้วย")
+    old = json.loads(FB_TOKEN.read_text(encoding="utf-8")) if FB_TOKEN.exists() else {}
+    default = old.get("default") if old.get("default") in [p["id"] for p in pages] else pages[0]["id"]
+    FB_TOKEN.write_text(json.dumps({"pages": pages, "default": default, "saved": int(time.time())}, ensure_ascii=False), encoding="utf-8")
+    app["user_token"] = ""  # short-lived and no longer needed
+    FB_APP.write_text(json.dumps(app, ensure_ascii=False, indent=1), encoding="utf-8")
+    return facebook_status()
+
+
+def _fb_pages():
+    if not FB_TOKEN.exists():
+        raise PublishError("ยังไม่ได้เชื่อม Facebook: รัน facebook-setup ก่อน")
+    return json.loads(FB_TOKEN.read_text(encoding="utf-8"))
+
+
+def facebook_status():
+    data = _fb_pages()
+    return {"connected": True, "default": data.get("default"),
+            "pages": [{"id": p["id"], "name": p["name"]} for p in data["pages"]]}
+
+
+def facebook_default(page_id):
+    data = _fb_pages()
+    if page_id not in [p["id"] for p in data["pages"]]:
+        raise PublishError("ไม่มีเพจนี้ในรายการ")
+    data["default"] = page_id
+    FB_TOKEN.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return facebook_status()
+
+
+def _multipart(fields, file_field, path):
+    boundary = "----explainer" + secrets.token_hex(12)
+    out = []
+    for k, v in fields.items():
+        out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode("utf-8"))
+    out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; filename="{Path(path).name}"\r\n'
+               f"Content-Type: video/mp4\r\n\r\n".encode("utf-8"))
+    out.append(Path(path).read_bytes())
+    out.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
+    return b"".join(out), f"multipart/form-data; boundary={boundary}"
+
+
+def _unix(publish_at):
+    from datetime import datetime
+    return int(datetime.fromisoformat(publish_at).timestamp())
+
+
+def facebook_upload(video, title="", desc="", page_id=None, reel=False, publish_at=None, progress=None):
+    """A Page video (any shape) or a Reel (9:16, 3-90 s). publish_at (ISO time, 10 min to 30 days
+    ahead for videos) schedules it instead of posting now."""
+    video = Path(video)
+    if not video.is_file():
+        raise PublishError(f"ไม่พบไฟล์ {video}")
+    data = _fb_pages()
+    page_id = page_id or data.get("default")
+    page = next((p for p in data["pages"] if p["id"] == page_id), None)
+    if not page:
+        raise PublishError("ไม่พบเพจที่เลือก")
+    token = page["token"]
+    if reel:
+        start = _graph(f"{page_id}/video_reels", {"upload_phase": "start", "access_token": token}, method="POST", data=b"")
+        vid = start["video_id"]
+        size = video.stat().st_size
+        _request(start.get("upload_url") or f"https://rupload.facebook.com/video-upload/{FB_VER}/{vid}",
+                 video.read_bytes(), {"Authorization": f"OAuth {token}", "offset": "0", "file_size": str(size)},
+                 method="POST", timeout=900)
+        if progress:
+            progress(size, size)
+        params = {"upload_phase": "finish", "video_id": vid, "description": desc[:2200], "access_token": token}
+        if title:
+            params["title"] = title[:255]
+        if publish_at:
+            params.update({"video_state": "SCHEDULED", "scheduled_publish_time": _unix(publish_at)})
+        else:
+            params["video_state"] = "PUBLISHED"
+        _graph(f"{page_id}/video_reels", params, method="POST", data=b"")
+        return {"platform": "facebook", "kind": "reel", "id": vid, "page": page["name"],
+                "url": f"https://www.facebook.com/reel/{vid}", "publish_at": publish_at}
+    fields = {"title": title[:255], "description": desc[:5000], "access_token": token}
+    if publish_at:
+        fields.update({"published": "false", "scheduled_publish_time": str(_unix(publish_at))})
+    body, ctype = _multipart(fields, "source", video)
+    res = _graph(f"{page_id}/videos", data=body, headers={"Content-Type": ctype}, method="POST",
+                 base=f"https://graph-video.facebook.com/{FB_VER}")
+    if progress:
+        progress(1, 1)
+    vid = res.get("id")
+    return {"platform": "facebook", "kind": "video", "id": vid, "page": page["name"],
+            "url": f"https://www.facebook.com/{page_id}/videos/{vid}", "publish_at": publish_at}
+
+
+# ---- several posts in one go (the Studio's "โพสต์" dialog) -------------------------------------
+
+def batch(spec_path):
+    """spec: {"project": dir, "title", "desc", "tags": [...], "publish_at": ISO|null,
+    "targets": [{"platform": "youtube", "file", "privacy"} | {"platform": "facebook", "file", "page", "reel"}]}.
+    Posts each target in turn, prints "RESULT <json>" per target, and records every result in the
+    project's studio.json "posts". One failure does not stop the others."""
+    spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
+    results = []
+    for t in spec["targets"]:
+        name = "YouTube" if t["platform"] == "youtube" else f"Facebook {'Reel' if t.get('reel') else 'วิดีโอ'}"
+        print(f"กำลังโพสต์ {name}…", file=sys.stderr, flush=True)
+        last = [0]
+
+        def progress(sent, size):
+            pct = int(sent * 100 / max(size, 1))
+            if pct >= last[0] + 10 or sent == size:
+                last[0] = pct
+                print(f"{name}: อัปโหลด {pct}%", file=sys.stderr, flush=True)
+        try:
+            if t["platform"] == "youtube":
+                r = youtube_upload(t["file"], spec.get("title", ""), spec.get("desc", ""), spec.get("tags") or [],
+                                   t.get("privacy", "private"), spec.get("publish_at"), progress=progress)
+            else:
+                r = facebook_upload(t["file"], spec.get("fb_title", spec.get("title", "")), spec.get("fb_desc") or spec.get("desc", ""),
+                                    t.get("page"), bool(t.get("reel")), spec.get("publish_at"), progress=progress)
+        except Exception as e:  # report and carry on with the next target
+            r = {"platform": t["platform"], "error": str(e)}
+        r["file"] = Path(t["file"]).name
+        r["at"] = int(time.time())
+        results.append(r)
+        print("RESULT " + json.dumps(r, ensure_ascii=False), flush=True)
+    project = spec.get("project")
+    if project:
+        st_file = Path(project) / "studio.json"
+        st = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {}
+        st.setdefault("posts", []).extend(results)
+        st_file.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    failed = [r for r in results if "error" in r]
+    out = {"results": results, "ok": not failed}
+    if failed:
+        raise PublishError("; ".join(f"{r['platform']}: {r['error']}" for r in failed))
+    return out
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+
+    def opt(name, default=None):
+        if name in argv:
+            i = argv.index(name)
+            v = argv[i + 1]
+            del argv[i:i + 2]
+            return v
+        return default
+
+    def flag(name):
+        if name in argv:
+            argv.remove(name)
+            return True
+        return False
+
+    try:
+        title, desc, tags = opt("--title", ""), opt("--desc", ""), opt("--tags", "")
+        privacy, publish_at, thumb = opt("--privacy", "private"), opt("--publish-at"), opt("--thumb")
+        kids = flag("--made-for-kids")
+        page, reel = opt("--page"), flag("--reel")
+        cmd, *rest = argv
+        if cmd == "youtube-login":
+            out = youtube_login()
+        elif cmd == "youtube-status":
+            out = youtube_status()
+        elif cmd == "youtube":
+            last = [0]
+
+            def progress(sent, size):
+                pct = int(sent * 100 / size)
+                if pct >= last[0] + 10 or sent == size:
+                    last[0] = pct
+                    print(f"uploaded {pct}%", file=sys.stderr, flush=True)
+            out = youtube_upload(rest[0], title, desc, tags.split(",") if tags else [], privacy, publish_at, thumb, kids,
+                                 progress=progress)
+        elif cmd == "batch":
+            out = batch(rest[0])
+        elif cmd == "facebook-setup":
+            out = facebook_setup()
+        elif cmd == "facebook-status":
+            out = facebook_status()
+        elif cmd == "facebook-default":
+            out = facebook_default(rest[0])
+        elif cmd == "facebook":
+            out = facebook_upload(rest[0], title, desc, page, reel, publish_at)
+        else:
+            raise PublishError(f"unknown command {cmd}")
+    except (PublishError, IndexError) as e:
+        print(json.dumps({"error": str(e) or "missing argument"}, ensure_ascii=False))
+        return 1
+    print(json.dumps(out, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(main())

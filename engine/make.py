@@ -6,6 +6,8 @@
     python make.py <project_dir> --draft      faster GPU encode for a quick look
     python make.py <project_dir> --force-voice  regenerate the voice even if the text is unchanged
     python make.py <project_dir> --skip-voice   use the timeline and voice already in build/ (tests)
+    python make.py <project_dir> --free-voice   export with the Studio's free preview voice
+                                                (build/preview/, made by studio/voice.py): no credits
 
 A documentary (script.json "style": "documentary") is rendered once per entry of "formats",
 as <name>-<W>x<H>.mp4, from the same voice.
@@ -68,7 +70,7 @@ def main():
     ensure_ffmpeg()
     run(sys.executable, "script_txt.py", str(project))
     run(sys.executable, "check.py", str(project))
-    if "--skip-voice" in flags:
+    if "--skip-voice" in flags or "--free-voice" in flags:
         pass
     elif "--storyboard" in flags:
         # timings estimated from the speaking rate: stills of every shot without spending credits
@@ -77,9 +79,18 @@ def main():
     else:
         run(sys.executable, "tts.py", str(project), *(["--force"] if "--force-voice" in flags else []))
 
-    run(sys.executable, "songs.py", str(project))
     build = build_dir(project)
-    timeline = json.loads((build / "timeline.json").read_text(encoding="utf-8"))
+    free = "--free-voice" in flags
+    if free:
+        # the preview voice: its own timeline, and its track already carries the song hooks
+        tl_file, voice_file = build / "preview" / "timeline.json", build / "preview" / "voice.wav"
+        if not (tl_file.exists() and voice_file.exists()):
+            sys.exit("no preview voice yet: open the project in Explainer Studio, or run studio/voice.py")
+        extra = ["--timeline", str(tl_file), "--voice", str(voice_file)]
+    else:
+        run(sys.executable, "songs.py", str(project))
+        tl_file, extra = build / "timeline.json", []
+    timeline = json.loads(tl_file.read_text(encoding="utf-8"))
     fps = load_profile()["format"]["fps"]
 
     script = load_script(project)
@@ -94,7 +105,7 @@ def main():
 
     failed = False
     for size in sizes:
-        run("node", "render.mjs", str(project), *(["--draft"] if "--draft" in flags else []), *(["--format", size] if size else []))
+        run("node", "render.mjs", str(project), *(["--draft"] if "--draft" in flags else []), *(["--format", size] if size else []), *extra)
         out = project / (f"{name}-{size}.mp4" if size else f"{name}.mp4")
         frames, lufs, peak = probe(out)
         expected = round(timeline["total"] * fps)

@@ -45,10 +45,18 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
   timeline.lines = timeline.lines.map((l, i) => ({ ...script.lines[i], say: l.say, start: l.start, end: l.end, charT: l.charT,
     songAt: l.song }));
   timeline.theme = script.theme || null;
-  // speaker names for story subtitles
-  timeline.channel_name = script.channel_name;
-  // documentary: the @handle burned into every frame, and whether 16:9 shows subtitles
-  timeline.channel_handle = script.channel_handle || (profile.documentary || {}).channel_handle || null;
+  // The channel shown in the video: the video's own (script.json "channel_name" for an explainer,
+  // "channel_handle" for a documentary or editorial; present but empty means none), else the
+  // style's default in profile.json "channels", else the older per-style settings.
+  const style = script.style || "explainer";
+  const own = style === "explainer" ? "channel_name" : "channel_handle";
+  const fallback = (profile.channels || {})[style]
+    ?? (style === "explainer" ? profile.channel_name : style === "documentary" ? (profile.documentary || {}).channel_handle : null);
+  const channel = (own in script ? script[own] : fallback) || null;
+  timeline.channel_name = style === "explainer" ? channel : script.channel_name;
+  profile.channel_name = style === "explainer" ? channel : profile.channel_name;
+  // documentary and editorial: the @handle burned into every frame; whether 16:9 shows subtitles
+  timeline.channel_handle = style === "explainer" ? script.channel_handle || null : channel;
   timeline.subtitles_16x9 = script.subtitles_16x9 !== false;
   // how a documentary changes scenes: "tear" (paper ripped in two, the default) or "fade"
   timeline.transition = script.transition || "tear";

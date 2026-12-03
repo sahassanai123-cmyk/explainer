@@ -118,3 +118,19 @@ Read `SKILL.md`. Then tell the user, in their language, in at most 6 short lines
 - that every video stops for their review before voice credits are spent
 - where videos are saved (`output_dir`)
 - that real photos, MV footage and songs may get copyright claims when posted
+
+## Posting to YouTube and Facebook (optional, later)
+
+Only when the user wants the Studio's **โพสต์** button. Walk them through it one screen at a time and
+ask for screenshots; never ask them to paste a secret into the chat. Keys go to
+`%USERPROFILE%\.explainer\` (create it). Details: SKILL.md "Posting".
+
+1. YouTube: Google Cloud project → enable YouTube Data API v3 → OAuth consent screen (External, the
+   channel owner's email as a test user) → OAuth client "Desktop app" → download JSON → save as
+   `.explainer\youtube_client.json` → run `python engine/publish.py youtube-login` (they allow in the
+   browser).
+2. Facebook: developers.facebook.com → Create App → use case "Manage everything on your Page" (no
+   business portfolio needed) → add `pages_manage_posts` and `pages_read_engagement` → App ID and
+   App Secret into `.explainer\facebook_app.json` → Graph API Explorer: that app, the three
+   permissions, Generate Access Token, choose the Pages → token into `user_token` → run
+   `python engine/publish.py facebook-setup` right away (that token lasts about an hour).

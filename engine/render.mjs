@@ -122,7 +122,8 @@ if (stills) {
   writeFileSync(list, segs.filter(Boolean).map(s => `file '${s.replace(/\\/g, "/")}'`).join("\n"));
   // song hooks (songs.py) ride on their own track when the script has any
   const songs = path.join(BUILD, "songs.wav");
-  const withSongs = script.lines.some(l => l.song) && existsSync(songs);
+  // (a voice given with --voice is the Studio's preview track, which has the hooks mixed in already)
+  const withSongs = vArg < 0 && script.lines.some(l => l.song) && existsSync(songs);
   const join = spawnSync("ffmpeg", [
     "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", list,
     "-i", voice, "-i", path.join(BUILD, "sfx.wav"), ...(withSongs ? ["-i", songs] : []),

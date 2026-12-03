@@ -1,0 +1,67 @@
+"""Draft a video's post text (YouTube title, description, tags; Facebook caption) with Claude.
+
+    python post_draft.py <project_dir>   -> studio.json "post_draft", and the draft as JSON on stdout
+
+Claude reads the spoken script and the checked facts only; it writes no files and uses no tools.
+"""
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import server  # noqa: E402  (claude_exe, the projects' helpers)
+
+PROMPT = """เขียนข้อความโพสต์คลิปภาษาไทยจากบทพากย์ด้านล่าง ตอบเป็น JSON อย่างเดียว ไม่มีข้อความอื่น:
+{{"title": "...", "description": "...", "tags": ["..."], "fb_caption": "..."}}
+
+- title: ชื่อคลิป YouTube ไม่เกิน 90 ตัวอักษร ดึงดูดให้กด แต่ห้ามหลอก ห้ามเกินจริงจากในบท
+- description: คำอธิบาย YouTube 2-4 ย่อหน้าสั้นๆ เล่าว่าคลิปนี้เกี่ยวกับอะไร ชวนดูจนจบ ปิดด้วยบรรทัดแฮชแท็ก 3-5 อัน{channel_line}
+- tags: แท็ก YouTube 8-15 คำ (ไทยและอังกฤษ) ไม่ต้องมี #
+- fb_caption: แคปชัน Facebook/Reels ไม่เกิน 400 ตัวอักษร เปิดด้วยประโยคชวนสงสัย 1 ประโยค แล้วตามด้วยแฮชแท็ก 3-5 อัน
+- ใช้เฉพาะข้อเท็จจริงที่อยู่ในบทหรือในรายการข้อเท็จจริง ห้ามเพิ่มตัวเลขหรือข้อมูลใหม่
+- ภาษาไทยที่คนไทยพูดจริง ไม่ใช้สำนวนแบบ AI เช่น "มาดูกัน!" หรือ "บอกเลยว่า"
+
+ช่อง: {channel}
+สไตล์คลิป: {style}
+
+บทพากย์:
+{script}
+
+ข้อเท็จจริงที่เช็กแล้ว:
+{facts}
+"""
+
+
+def draft(project):
+    project = Path(project)
+    script = json.loads((project / "script.json").read_text(encoding="utf-8"))
+    studio = json.loads((project / "studio.json").read_text(encoding="utf-8")) if (project / "studio.json").exists() else {}
+    style = script.get("style") or "explainer"
+    channel = script.get("channel_handle") or script.get("channel_name") or ""
+    says = "\n".join(f"{i + 1}. {l['say']}" for i, l in enumerate(script["lines"]))
+    facts = "\n".join(f"- {f.get('claim')} ({f.get('source')})" for f in studio.get("facts", []) if isinstance(f, dict)) or "-"
+    prompt = PROMPT.format(script=says, facts=facts, style=style, channel=channel or "-",
+                           channel_line=f" และบรรทัดสุดท้ายชวนติดตาม {channel}" if channel else "")
+    exe = server.claude_exe()
+    if not exe:
+        raise SystemExit("ไม่พบ Claude Code")
+    p = subprocess.run([exe, "-p", "--output-format", "json", "--allowedTools", ""], input=prompt.encode("utf-8"),
+                       capture_output=True, timeout=300, creationflags=server.FLAGS)
+    out = json.loads(p.stdout.decode("utf-8", "replace") or "{}")
+    text = out.get("result") or ""
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        raise SystemExit("Claude ไม่ได้ตอบเป็นข้อความโพสต์: " + text[:200])
+    d = json.loads(m.group(0))
+    d = {"title": str(d.get("title", ""))[:100], "description": str(d.get("description", ""))[:5000],
+         "tags": [str(t) for t in d.get("tags", [])][:30], "fb_caption": str(d.get("fb_caption", ""))[:2200]}
+    studio["post_draft"] = d
+    (project / "studio.json").write_text(json.dumps(studio, ensure_ascii=False, indent=1), encoding="utf-8")
+    return d
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    print(json.dumps(draft(sys.argv[1]), ensure_ascii=False))

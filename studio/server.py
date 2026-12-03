@@ -33,10 +33,11 @@ SKILL = STUDIO.parent
 ENGINE = SKILL / "engine"
 WEB = STUDIO / "web"
 sys.path.insert(0, str(ENGINE))
-from common import doc_sizes, ensure_ffmpeg, load_profile  # noqa: E402
+from common import build_dir, doc_sizes, ensure_ffmpeg, load_profile  # noqa: E402
 from script_txt import scene_cues  # noqa: E402
 from tts import line_voice, pending_chars  # noqa: E402
 import gemini_tts  # noqa: E402
+import publish  # noqa: E402
 
 import checks  # noqa: E402
 
@@ -267,6 +268,92 @@ def add_glossary(word, reading):
     profile = json.loads(p.read_text(encoding="utf-8"))
     profile.setdefault("say_glossary", {})[word] = reading
     p.write_text(json.dumps(profile, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+
+# ---- posting finished videos (engine/publish.py) ------------------------------------------------
+def publish_info(slug):
+    """What the "โพสต์" dialog needs: the exported files, the connected accounts, the defaults for
+    this style, Claude's draft text and earlier posts."""
+    project = project_dir(slug)
+    script = read_json(project / "script.json")
+    name = script.get("name") or slug
+    style = script.get("style") or "explainer"
+    files = []
+    for f in sorted(project.glob("*.mp4")):
+        if f.stem.endswith("-draft") or not (f.stem == name or f.stem.startswith(name + "-")):
+            continue
+        try:
+            w, h, sec = subprocess.check_output(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration",
+                 "-of", "default=nw=1:nk=1", str(f)], text=True, creationflags=FLAGS).split()[:3]
+            files.append({"name": f.name, "width": int(w), "height": int(h), "seconds": round(float(sec), 1),
+                          "url": f"/files/{slug}/{f.name}?v={int(f.stat().st_mtime)}"})
+        except Exception:
+            continue
+    def safe(fn):
+        try:
+            return fn()
+        except Exception as e:
+            return {"connected": False, "error": str(e)}
+    st = read_json(project / "studio.json", {})
+    prefs = (load_profile().get("publish") or {}).get(style, {})
+    own = "channel_name" if style == "explainer" else "channel_handle"
+    channel = script[own] if own in script else channel_defaults().get(style)
+    return {"style": style, "channel": channel or "", "files": files,
+            "youtube": safe(publish.youtube_status), "facebook": safe(publish.facebook_status),
+            "prefs": prefs, "draft": st.get("post_draft"), "posts": st.get("posts", [])[-10:]}
+
+
+def save_publish_prefs(style, prefs):
+    """Remember this style's last choices (which platforms, which Facebook page, YouTube privacy)."""
+    p = SKILL / "profile.json"
+    profile = json.loads(p.read_text(encoding="utf-8"))
+    profile.setdefault("publish", {})[style] = {k: prefs[k] for k in ("youtube", "facebook", "page", "privacy") if k in prefs}
+    p.write_text(json.dumps(profile, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def start_publish(slug, data):
+    project = project_dir(slug)
+    script = read_json(project / "script.json")
+    targets = []
+    for t in data.get("targets", []):
+        f = project / Path(t["file"]).name
+        if not f.is_file():
+            raise RuntimeError(f"ไม่พบไฟล์ {t['file']}")
+        targets.append({**t, "file": str(f)})
+    if not targets:
+        raise RuntimeError("ยังไม่ได้เลือกที่จะโพสต์")
+    spec = {"project": str(project), "title": data.get("title", ""), "desc": data.get("desc", ""),
+            "tags": data.get("tags", []), "fb_title": data.get("fb_title", ""), "fb_desc": data.get("fb_desc", ""),
+            "publish_at": data.get("publish_at") or None, "targets": targets}
+    spec_file = build_dir(project) / f"publish-{int(time.time())}.json"
+    spec_file.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    save_publish_prefs(script.get("style") or "explainer", data.get("prefs", {}))
+    return start_process_job("publish", slug, [PY, str(ENGINE / "publish.py"), "batch", str(spec_file)])
+
+STYLES = ("explainer", "documentary", "editorial")
+
+
+def channel_defaults(profile=None):
+    """The channel each style shows by default (profile.json "channels", else the older settings)."""
+    profile = profile or load_profile()
+    ch = profile.get("channels") or {}
+    old = {"explainer": profile.get("channel_name"), "documentary": (profile.get("documentary") or {}).get("channel_handle")}
+    return {s: ch.get(s) if ch.get(s) is not None else old.get(s) for s in STYLES}
+
+
+def save_channels(values):
+    """Set the default channel per style; an empty value means none."""
+    p = SKILL / "profile.json"
+    profile = json.loads(p.read_text(encoding="utf-8"))
+    ch = profile.setdefault("channels", {})
+    for s in STYLES:
+        if s in values:
+            v = str(values[s] or "").strip()[:40]
+            ch[s] = v or None
+    p.write_text(json.dumps(profile, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return channel_defaults(profile)
 
 
 def set_tweaks(slug, items, fmt=None):
@@ -878,6 +965,7 @@ def settings_state():
     el = profile["tts"].get("elevenlabs", {})
     gm = profile["tts"].get("gemini", {})
     return {"claude": claude_status(), "eleven": eleven_state(), "gemini": gemini_state(),
+            "channels": channel_defaults(profile),
             "preview": {"provider": profile["tts"].get("preview", "edge"), "voice": gm.get("voice"), "model": gm.get("model")},
             "voice": {"name": el.get("voice_name"), "model": el.get("model"),
                       "preview": profile["tts"].get("edge", {}).get("voice")},
@@ -1061,6 +1149,8 @@ class Handler(BaseHTTPRequestHandler):
                     project = project_dir(slug)
                     current = content_hash(project)
                     return self.send(200, [{**x, "current": x["hash"] == current} for x in snapshots(project)])
+                if what == "publish":
+                    return self.send(200, publish_info(slug))
                 if what == "stamp":
                     return self.send(200, {"stamp": stamp(project_dir(slug)),
                                            "jobs": [j.view(len(j.log)) for j in JOBS.values()
@@ -1088,6 +1178,12 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/settings/claude-login":
                 claude_login()
                 return self.send(200, {"ok": True})
+            if url.path == "/api/publish/youtube-login":
+                if any(j.kind == "ytlogin" and not j.done for j in JOBS.values()):
+                    return self.send(409, {"error": "กำลังรอเชื่อม YouTube อยู่แล้ว ดูที่เบราว์เซอร์"})
+                return self.send(200, start_process_job("ytlogin", None, [PY, str(ENGINE / "publish.py"), "youtube-login"]).view(0))
+            if url.path == "/api/settings/channels":
+                return self.send(200, save_channels(data))
             if url.path == "/api/settings/gemini":
                 try:
                     return self.send(200, save_gemini_key(data.get("key", "")))
@@ -1174,13 +1270,30 @@ class Handler(BaseHTTPRequestHandler):
                     st.update({k: data[k] for k in ("names", "facts") if k in data})
                     write_json(project / "studio.json", st)
                     return self.send(200, {"ok": True})
+                if what == "publish":
+                    if busy(slug, "publish"):
+                        return self.send(409, {"error": "กำลังโพสต์คลิปนี้อยู่"})
+                    try:
+                        return self.send(200, start_publish(slug, data).view(0))
+                    except RuntimeError as e:
+                        return self.send(400, {"error": str(e)})
+                if what == "post-draft":
+                    if busy(slug, "postdraft"):
+                        return self.send(409, {"error": "Claude กำลังร่างข้อความอยู่"})
+                    return self.send(200, start_process_job("postdraft", slug, [PY, str(STUDIO / "post_draft.py"), str(project)]).view(0))
                 if what in ("voice", "render", "draft"):
                     if busy(slug, what) or what == "voice" and busy(slug, "render"):
                         return self.send(409, {"error": "งานนี้กำลังทำหรือรอคิวอยู่แล้ว"})
                     if what == "render":
-                        if not real_voice_current(project, read_json(project / "script.json")):
-                            return self.send(409, {"error": f"{slug}: ต้องพากย์เสียงจริงก่อนส่งออก"})
-                        cmd = [PY, "make.py", str(project)]
+                        # "real": the ElevenLabs voice; "free": the preview voice (Gemini or Edge), no
+                        # credits. Unsaid, the real voice when it is up to date, else the free one.
+                        real_ok = real_voice_current(project, read_json(project / "script.json"))
+                        voice = data.get("voice") or ("real" if real_ok else "free")
+                        if voice == "real" and not real_ok:
+                            return self.send(409, {"error": f"{slug}: ต้องพากย์เสียงจริงก่อน หรือเลือกส่งออกด้วยเสียงฟรี"})
+                        if voice == "free":
+                            refresh(slug)  # the preview voice must match the script as it is now
+                        cmd = [PY, "make.py", str(project), *(["--free-voice"] if voice == "free" else [])]
                     elif what == "draft":
                         if slug not in PREPARED:
                             refresh(slug)

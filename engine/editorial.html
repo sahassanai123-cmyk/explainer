@@ -73,6 +73,10 @@
   /* transition: a band-coloured panel wipes across, then a black one */
   #wipe { position: absolute; inset: 0; z-index: 20; pointer-events: none; }
   #wipe div { position: absolute; top: -10%; bottom: -10%; width: 130%; left: -140%; transform: skewX(-12deg); }
+  /* the channel's @handle on every frame, centred low: hard to crop away */
+  #channel { position: absolute; left: 50%; transform: translateX(-50%); z-index: 31; white-space: nowrap;
+    font-family: "OswaldE", sans-serif; font-weight: 700; letter-spacing: .08em;
+    background: rgba(17,17,17,.82); color: var(--paper); border: 1px solid rgba(255,255,255,.15); }
   #grain { position: absolute; inset: -200px; pointer-events: none; opacity: .3; mix-blend-mode: multiply; z-index: 30;
     background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='400'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/><feColorMatrix values='0 0 0 0 .4 0 0 0 0 .35 0 0 0 0 .3 0 0 0 .5 0'/></filter><rect width='400' height='400' filter='url(%23n)'/></svg>"); }
 </style>
@@ -445,6 +449,14 @@ function build(data) {
     tl.set(scene, { opacity: 1 }, i ? line.start : 0);
     if (i < data.lines.length - 1) tl.set(scene, { opacity: 0 }, data.lines[i + 1].start);
   });
+  if (data.channel_handle) {
+    const ch = el("div", "", "");
+    ch.id = "channel";
+    ch.textContent = data.channel_handle;
+    Object.assign(ch.style, V ? { bottom: "200px", fontSize: "30px", padding: "6px 22px 8px" }
+                              : { bottom: "16px", fontSize: "24px", padding: "5px 20px 7px" });
+    document.getElementById("stage").appendChild(ch);
+  }
   FITS.forEach(f => f());
   tl.set({}, {}, data.total);
   window.SFX_EVENTS = SFX.sort((a, b) => a.t - b.t);

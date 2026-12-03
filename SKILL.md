@@ -219,7 +219,8 @@ winner from behind lifting it on a stage, confetti, headline), then the story of
 ends by asking viewers whether it was deserved.
 
 **Channel tag.** A small brand tag sits in the top-left corner of every scene when there is a channel name:
-`profile.channel_name` for all videos, or `"channel_name"` in one video's `script.json` (wins over the profile).
+`profile.channels.explainer` (set in the Studio's settings, one default per style), or `"channel_name"` in one video's
+`script.json`, which wins (`""` turns it off for that video). `profile.channel_name` is the older setting, still read.
 Football clips use `"channel_name": "BEHIND THE PITCH"`.
 
 **Player profiles in a World Cup year.** When a video introduces or reviews a player's season and that year had
@@ -348,7 +349,8 @@ carries `[สไตล์ สารคดี]`.
 - Subtitles (the spoken line) are always on in 9:16; `"subtitles_16x9": false` hides them in 16:9.
   There is no big kinetic caption: on-screen words come from name tags, quotes, numbers, tables.
 - `@handle` pill burned into every frame, centred at the bottom: `"channel_handle"` in
-  script.json, else `profile.documentary.channel_handle`. Football: `"@BehindThePitch"`.
+  script.json, else `profile.channels.documentary` (the Studio's settings), else the older
+  `profile.documentary.channel_handle`. Football: `"@BehindThePitch"`.
 - **Mostly moving pictures: about 70% of scenes are clips, 20% photos, 10% graphics** (number,
   quote, table, chapter, around). Clips play full screen, never in a frame. `check.py` warns when
   fewer than 60% of scenes are clips.
@@ -451,6 +453,8 @@ famous song is named. Use it when the user asks for this look or a Studio messag
   **first** time the hook is sung, not a repeat: `python engine/media.py song <project> <url>`
   downloads the official audio and prints its lyrics with times. Use the scene type `song` there.
 - No subtitles: the words on screen are the caption (`setup [accent] tail`) and labels.
+- Channel: an `@handle` pill centred low on every frame: `"channel_handle"` in script.json, else
+  `profile.channels.editorial`; none when both are empty.
 - Footage: official MVs, live and interview clips only (`media.py yt / yt-sheet / clip`); stills are
   frames cut from those clips (record them in `media/sources.json`) or free photos from Commons.
 
@@ -479,3 +483,23 @@ Black automatically. Check every scene with `python studio/snap.py <project> <n.
 - `script.json lines changed since the voice was made`: run `make.py` (it regenerates the voice);
   `render.mjs` alone does not.
 - Fonts render as a fallback: the Fontsource package for `profile.font` is not installed in `engine/`.
+
+## Posting (YouTube and Facebook)
+
+`engine/publish.py` posts finished videos through the official APIs; the Studio's **โพสต์** button
+(shown once a video is exported) drives it. Keys live only in `%USERPROFILE%\.explainer\`, never in
+the skill folder: `youtube_client.json` (an OAuth "Desktop app" client from Google Cloud with the
+YouTube Data API v3 on), `youtube_token.json` (saved by `publish.py youtube-login`),
+`facebook_app.json` (`app_id`, `app_secret`, and a one-time `user_token` from Graph API Explorer
+with `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`) and `facebook_token.json`
+(Page tokens that do not expire, saved by `publish.py facebook-setup`).
+
+- YouTube: uploads from a Google Cloud project YouTube has not audited stay **private**; the user
+  makes them public in YouTube Studio. In testing mode the sign-in lasts 7 days ("เชื่อมใหม่").
+- Facebook: a Page video, or a Reel (9:16, 3–90 s, at most 30 per Page per day). Scheduling: 10
+  minutes to 30 days ahead.
+- The dialog picks the Facebook Page whose name matches the video's channel, remembers each style's
+  choices in `profile.json` "publish", and lets Claude draft the title, description, tags and
+  caption (`studio/post_draft.py`, from the script and the checked facts only). Results are kept in
+  the project's `studio.json` "posts".
+- Never post without the user pressing "ยืนยันโพสต์"; posting is public and immediate on Facebook.

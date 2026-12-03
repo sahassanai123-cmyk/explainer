@@ -91,7 +91,7 @@ function drawProjects() {
       <div class="thumb" ${p.thumb ? `style="background-image:url('${esc(p.thumb)}')"` : ""}>${p.thumb ? "" : icon("film")}</div>
       <div class="info"><b>${esc(p.slug)}</b>
         <span>${p.lines} ฉาก${p.seconds ? ` · ${fmt(p.seconds)}` : ""} · ${ago(p.modified)}${p.mp4 ? ' <i class="tag video">มีวิดีโอ</i>' : ""}</span>
-        <div class="acts"><button type="button" data-q="draft" title="ส่งออกร่างเข้าคิว">${icon("draft")}ร่าง</button><button type="button" data-q="render" title="ส่งออกจริงเข้าคิว (ต้องพากย์เสียงจริงแล้ว)">${icon("export")}ส่งออก</button></div></div>
+        <div class="acts"><button type="button" data-q="draft" title="ส่งออกร่างเข้าคิว">${icon("draft")}ร่าง</button><button type="button" data-q="render" title="ส่งออกเข้าคิว (เสียงจริงถ้าพากย์แล้ว ไม่งั้นใช้เสียงฟรี)">${icon("export")}ส่งออก</button></div></div>
     </div>`).join("")
     : `<p class="muted">${q ? "ไม่พบโปรเจคชื่อนี้" : "ยังไม่มีโปรเจค เริ่มจากสร้างโปรเจคใหม่ทางซ้าย"}</p>`;
   for (const c of $("projectGrid").children) {
@@ -114,7 +114,10 @@ async function openProject(slug) {
   $("projectName").textContent = slug;
   pause();
   $("msgs").innerHTML = `<div class="empty">สั่งแก้ได้ เช่น "ฉากนี้ขยายสกอร์ให้ใหญ่ขึ้น" หรือหยุดพรีวิวแล้วคลิกชิ้นในภาพก่อนพิมพ์</div>`;
+  // a chat job belongs to its project: leaving the project hands the stop button back
+  S.chatJob = null; setSendStop(false);
   await loadState();
+  attachChat().catch(() => {});
   renderScenes();
   fitStage();
   await refreshPreview();
@@ -1346,9 +1349,8 @@ function renderIssues() {
     const x = list[+d.dataset.k];
     if (x && x.line) d.onclick = () => { pause(); selectScene(x.line - 1, true); seek(x.t ?? S.info.lines[x.line - 1].start + 0.05); };
   }
-  $("renderBtn").disabled = errs > 0 || !S.state.realVoice.current;
-  $("renderBtn").title = !S.state.realVoice.current ? "พากย์เสียงจริงก่อนส่งออก"
-    : errs ? `ยังมี ${errs} จุดที่ต้องแก้ (ดูแท็บตรวจงาน)` : "สร้างไฟล์ MP4";
+  $("renderBtn").disabled = errs > 0;
+  $("renderBtn").title = errs ? `ยังมี ${errs} จุดที่ต้องแก้ (ดูแท็บตรวจงาน)` : "สร้างไฟล์ MP4 (เลือกเสียงจริงหรือเสียงฟรีได้)";
 }
 
 // ------------------------------------------------------------------ facts and names
@@ -1391,7 +1393,150 @@ function renderTop() {
   });
   $("draftLink").hidden = !S.state.draft;
   if (S.state.draft) $("draftLink").href = S.state.draft;
+  $("postBtn").hidden = !outs.length;
 }
+
+// ------------------------------------------------------------------ post to YouTube / Facebook
+// One dialog: which file goes where (YouTube channel, a Facebook Page as video or Reel), the text
+// (Claude drafts it from the script), now or at a time. Nothing is posted until "โพสต์" is pressed.
+async function postDialog() {
+  pause();
+  let info;
+  try { info = await api(`/api/p/${S.slug}/publish`); } catch (e) { return status(e.message, true); }
+  if (!info.files.length) return status("ส่งออก MP4 ก่อน แล้วค่อยโพสต์", true);
+  const yt = info.youtube, fb = info.facebook, pr = info.prefs || {}, d = info.draft || {};
+  const vert = f => f.height > f.width;
+  const pick = want => (info.files.find(f => (want === "v") === vert(f)) || info.files[0]).name;
+  const fileOpts = sel => info.files.map(f => `<option value="${esc(f.name)}" ${f.name === sel ? "selected" : ""}>${esc(f.name)} · ${vert(f) ? "แนวตั้ง" : "แนวนอน"} · ${f.seconds} วิ</option>`).join("");
+  const reelOk = f => vert(f) && f.seconds >= 3 && f.seconds <= 90;
+  const fbFile = pick("v"), ytFile = pick(info.files.some(f => !vert(f)) ? "h" : "v");
+  const pages = fb.connected ? fb.pages : [];
+  // the page for this video: the one whose name is the video's channel ("@BehindThePitch" is the
+  // page "Behind The Pitch"), else the one this style posted to last time, else the first
+  const norm = t => String(t || "").toLowerCase().replace(/[^a-z0-9฀-๿]/g, "");
+  const byChannel = pages.find(p => info.channel && norm(p.name) === norm(info.channel))?.id;
+  const page = byChannel || (pages.some(p => p.id === pr.page) ? pr.page : fb.default);
+  const body = `<div class="postDlg">
+    <div class="postRow">
+      <label class="chk"><input type="checkbox" id="pYt" ${yt.connected && pr.youtube !== false ? "checked" : ""} ${yt.connected ? "" : "disabled"}><b>YouTube</b></label>
+      ${yt.connected ? `<span class="fine">ช่อง ${esc(yt.channel || "")}</span>` : `<span class="fine warnTxt">${esc(yt.error || "ยังไม่ได้เชื่อม")}</span>`}
+      <button type="button" id="pYtLogin" class="ghost sm">${yt.connected ? "เชื่อมใหม่" : "เชื่อม YouTube"}</button>
+    </div>
+    <div class="postSub" id="pYtSub">
+      <select id="pYtFile">${fileOpts(ytFile)}</select>
+      <select id="pYtPriv">${[["private", "ส่วนตัว"], ["unlisted", "ไม่เป็นสาธารณะ"], ["public", "สาธารณะ"]].map(([v, n]) => `<option value="${v}" ${v === (pr.privacy || "private") ? "selected" : ""}>${n}</option>`).join("")}</select>
+      <p class="fine">แอปที่ YouTube ยังไม่ได้ตรวจจะขึ้นเป็นส่วนตัวเสมอ เปลี่ยนเป็นสาธารณะเองใน YouTube Studio · คลิปแนวตั้งไม่เกิน 3 นาทีเป็น Shorts</p>
+    </div>
+    <div class="postRow">
+      <label class="chk"><input type="checkbox" id="pFb" ${fb.connected && pr.facebook !== false ? "checked" : ""} ${fb.connected ? "" : "disabled"}><b>Facebook</b></label>
+      ${fb.connected ? `<select id="pFbPage">${pages.map(p => `<option value="${p.id}" ${p.id === page ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`
+        : `<span class="fine warnTxt">${esc(fb.error || "ยังไม่ได้เชื่อม")}</span>`}
+    </div>
+    <div class="postSub" id="pFbSub">
+      <select id="pFbFile">${fileOpts(fbFile)}</select>
+      <select id="pFbKind"><option value="reel">Reels</option><option value="video">วิดีโอ</option></select>
+      <p class="fine" id="pFbNote"></p>
+    </div>
+    <label>ชื่อคลิป (YouTube)</label><input id="pTitle" maxlength="100" value="${esc(d.title || "")}">
+    <label>คำอธิบาย (YouTube)</label><textarea id="pDesc" rows="5">${esc(d.description || "")}</textarea>
+    <label>แท็ก (คั่นด้วย ,)</label><input id="pTags" value="${esc((d.tags || []).join(", "))}">
+    <label>แคปชัน (Facebook)</label><textarea id="pCap" rows="3">${esc(d.fb_caption || "")}</textarea>
+    <div class="line"><button type="button" id="pDraft" class="ghost">${icon("sparkle")}${d.title ? "ให้ Claude ร่างใหม่" : "ให้ Claude ร่างข้อความ"}</button><span class="fine" id="pDraftMsg"></span></div>
+    <div class="line"><label class="chk"><input type="checkbox" id="pLater">ตั้งเวลาโพสต์</label><input id="pAt" type="datetime-local" disabled></div>
+    ${info.posts.length ? `<details><summary class="fine">โพสต์ก่อนหน้า (${info.posts.length})</summary>${info.posts.slice().reverse().map(p =>
+      `<div class="fine">${p.error ? "✗" : "✓"} ${esc(p.platform)}${p.kind ? " " + esc(p.kind) : ""} · ${esc(p.file || "")} ${p.url ? `· <a href="${esc(p.url)}" target="_blank">เปิด</a>` : `· ${esc(p.error || "")}`}</div>`).join("")}</details>` : ""}
+  </div>`;
+  // read every field as the dialog closes; registered before ask() so it runs before ask's
+  // promise resumes (the code after `await go` runs between the two close listeners otherwise)
+  let form = null;
+  $("dialog").addEventListener("close", () => {
+    form = {
+      yt: q("pYt").checked, fb: q("pFb").checked, ytFile: q("pYtFile").value, priv: q("pYtPriv").value,
+      page: fb.connected ? q("pFbPage").value : null, fbFile: q("pFbFile").value, kind: q("pFbKind").value,
+      title: q("pTitle").value.trim(), desc: q("pDesc").value, tags: q("pTags").value.split(",").map(s => s.trim()).filter(Boolean),
+      cap: q("pCap").value, later: q("pLater").checked, at: q("pAt").value,
+    };
+  }, { once: true });
+  const go = ask({ title: "โพสต์คลิป", icon: "export", body, actions: [{ label: "ยกเลิก" }, { label: "โพสต์", primary: true, icon: "export", value: true }] });
+  $("dialog").classList.add("wide");
+  const q = id => $("dialogBody").querySelector("#" + id);
+  const fileOf = name => info.files.find(f => f.name === name);
+  const syncFb = () => {
+    const f = fileOf(q("pFbFile").value), reel = q("pFbKind");
+    if (!reelOk(f) && reel.value === "reel") reel.value = "video";
+    reel.querySelector('[value="reel"]').disabled = !reelOk(f);
+    q("pFbNote").textContent = reelOk(f) ? "Reels: แนวตั้ง 3–90 วินาที" : "ไฟล์นี้เป็น Reels ไม่ได้ (ต้องแนวตั้ง ยาว 3–90 วิ) จะลงเป็นวิดีโอ";
+  };
+  const syncOn = () => {
+    q("pYtSub").style.opacity = q("pYt").checked ? 1 : 0.4;
+    q("pFbSub").style.opacity = q("pFb").checked ? 1 : 0.4;
+  };
+  if (fb.connected) { q("pFbFile").onchange = syncFb; syncFb(); }
+  q("pYt").onchange = q("pFb").onchange = syncOn; syncOn();
+  q("pLater").onchange = () => { q("pAt").disabled = !q("pLater").checked; };
+  const t0 = new Date(Date.now() + 3600e3); t0.setMinutes(0, 0, 0);
+  q("pAt").value = new Date(t0 - t0.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
+  q("pYtLogin").onclick = async () => {
+    try { await api("/api/publish/youtube-login", { method: "POST" }); status("เปิดหน้าเข้าสู่ระบบ Google ในเบราว์เซอร์แล้ว อนุญาตเสร็จแล้วเปิดหน้าต่างโพสต์ใหม่"); }
+    catch (e) { status(e.message, true); }
+  };
+  q("pDraft").onclick = async () => {
+    q("pDraft").disabled = true; q("pDraftMsg").textContent = "Claude กำลังร่าง…";
+    try {
+      let job = await api(`/api/p/${S.slug}/post-draft`, { method: "POST" });
+      while (!job.done) { await new Promise(r => setTimeout(r, 1000)); job = await api(`/api/jobs/${job.id}?since=0`); }
+      const line = job.log.map(l => l.text).reverse().find(t => t.trim().startsWith("{"));
+      if (!job.ok || !line) throw new Error(job.log.slice(-2).map(l => l.text).join(" ") || "ร่างไม่สำเร็จ");
+      const nd = JSON.parse(line);
+      q("pTitle").value = nd.title; q("pDesc").value = nd.description; q("pTags").value = (nd.tags || []).join(", "); q("pCap").value = nd.fb_caption;
+      q("pDraftMsg").textContent = "ร่างแล้ว แก้ได้ก่อนโพสต์";
+    } catch (e) { q("pDraftMsg").textContent = e.message; }
+    q("pDraft").disabled = false;
+  };
+
+  const ok = await go;
+  $("dialog").classList.remove("wide");
+  if (!ok || !form) return;
+  const targets = [];
+  if (form.yt) targets.push({ platform: "youtube", file: form.ytFile, privacy: form.priv });
+  if (form.fb) targets.push({ platform: "facebook", file: form.fbFile, page: form.page, reel: form.kind === "reel" });
+  if (!targets.length) return status("ยังไม่ได้เลือก YouTube หรือ Facebook", true);
+  if (form.yt && !form.title) return status("ใส่ชื่อคลิปก่อน", true);
+  let publishAt = null;
+  if (form.later) {
+    const when = new Date(form.at);
+    if (!(when > new Date(Date.now() + 10 * 60e3))) return status("เวลาโพสต์ต้องช้ากว่าตอนนี้อย่างน้อย 10 นาที", true);
+    const off = -when.getTimezoneOffset(), sign = off >= 0 ? "+" : "-", pad = n => String(Math.abs(n)).padStart(2, "0");
+    publishAt = `${form.at}:00${sign}${pad(Math.trunc(off / 60))}:${pad(off % 60)}`;
+  }
+  const where = targets.map(t => t.platform === "youtube" ? `YouTube (${yt.channel})` : `Facebook ${t.reel ? "Reels" : "วิดีโอ"} (${pages.find(p => p.id === t.page)?.name})`).join(" และ ");
+  const sure = await ask({ title: "ยืนยันการโพสต์", icon: "export",
+    body: `<p>${publishAt ? `ตั้งเวลาโพสต์ ${esc(form.at.replace("T", " "))}` : "โพสต์ทันที"} ไปที่ <b>${esc(where)}</b></p>${form.fb && !publishAt ? "<p class=\"fine\">Facebook จะเผยแพร่ให้ทุกคนเห็นทันที</p>" : ""}`,
+    actions: [{ label: "ยกเลิก" }, { label: "ยืนยันโพสต์", primary: true, value: true }] });
+  if (!sure) return;
+  try {
+    let job = await api(`/api/p/${S.slug}/publish`, { method: "POST", body: {
+      targets, title: form.title, desc: form.desc, tags: form.tags, fb_title: form.title, fb_desc: form.cap, publish_at: publishAt,
+      prefs: { youtube: form.yt, facebook: form.fb, page: form.page, privacy: form.priv } } });
+    $("statusStop").hidden = false;
+    $("statusStop").onclick = () => api(`/api/jobs/${job.id}/stop`, { method: "POST" });
+    while (!job.done) {
+      await new Promise(r => setTimeout(r, 1000));
+      job = await api(`/api/jobs/${job.id}?since=0`);
+      const last = job.log.length ? job.log[job.log.length - 1].text : "";
+      status(last.startsWith("RESULT") ? "กำลังโพสต์…" : `กำลังโพสต์… ${last}`);
+    }
+    $("statusStop").hidden = true;
+    const res = job.log.map(l => l.text).filter(t => t.startsWith("RESULT ")).map(t => JSON.parse(t.slice(7)));
+    await ask({ title: job.ok ? "โพสต์แล้ว" : "โพสต์ไม่ครบ", icon: job.ok ? "check" : "alert",
+      body: res.map(r => r.error ? `<p>✗ ${esc(r.platform)}: ${esc(r.error)}</p>`
+        : `<p>✓ ${esc(r.platform === "youtube" ? "YouTube" : "Facebook " + (r.kind === "reel" ? "Reels" : "วิดีโอ"))}${r.page ? " · " + esc(r.page) : ""}${r.publish_at ? " · ตั้งเวลาแล้ว" : ""}${r.privacy ? " · " + esc(r.privacy) : ""} <a href="${esc(r.url)}" target="_blank">เปิด</a></p>`).join("")
+        || `<p>${esc(job.log.slice(-3).map(l => l.text).join(" "))}</p>`,
+      actions: [{ label: "ปิด", primary: true }] });
+    status(job.ok ? "โพสต์เสร็จแล้ว" : "โพสต์ไม่ครบ ดูรายละเอียดในหน้าต่าง", !job.ok);
+  } catch (e) { $("statusStop").hidden = true; status(e.message, true); }
+}
+$("postBtn").onclick = postDialog;
 
 $("voiceBtn").onclick = async () => {
   const rv = S.state.realVoice;
@@ -1412,7 +1557,20 @@ $("voiceBtn").onclick = async () => {
   });
   if (ok) runJob("voice", "กำลังพากย์เสียงจริง…", "พากย์เสร็จแล้ว");
 };
-$("renderBtn").onclick = () => runJob("render", "กำลังส่งออก MP4…", "ส่งออกเสร็จแล้ว");
+// export with the real voice (ElevenLabs, made with "พากย์เสียงจริง") or the free preview voice
+$("renderBtn").onclick = async () => {
+  const real = S.state.realVoice.current;
+  const freeName = S.info?.voice === "real" ? "เสียงฟรี" : "เสียงที่ได้ยินในพรีวิวตอนนี้";
+  const voice = await ask({
+    title: "ส่งออก MP4", icon: "export",
+    body: `<p>ใช้เสียงไหน</p>
+      <p class="fine"><b>เสียงจริง</b>: เสียง ElevenLabs ${real ? "ที่พากย์ไว้แล้ว" : "(ยังไม่ได้พากย์ หรือบทเปลี่ยนหลังพากย์ กด \"พากย์เสียงจริง\" ก่อน)"}</p>
+      <p class="fine"><b>เสียงฟรี</b>: ${freeName} (Gemini หรือ Edge) ไม่ใช้เครดิต ได้ไฟล์ขนาดเต็มเหมือนกัน</p>`,
+    actions: [{ label: "ยกเลิก" }, { label: "เสียงฟรี", icon: "wave", value: "free", primary: !real },
+              ...(real ? [{ label: "เสียงจริง", icon: "mic", value: "real", primary: true }] : [])],
+  });
+  if (voice) runJob("render", `กำลังส่งออก MP4 (${voice === "real" ? "เสียงจริง" : "เสียงฟรี"})…`, "ส่งออกเสร็จแล้ว", { voice });
+};
 $("draftBtn").onclick = () => runJob("draft", "กำลังส่งออกร่าง…", "ส่งออกร่างเสร็จแล้ว");
 
 // ------------------------------------------------------------------ export queue
@@ -1457,10 +1615,10 @@ $("queueBtn").onclick = async () => {
 };
 setInterval(pollQueue, 2000);
 
-async function runJob(kind, busyText, doneText) {
+async function runJob(kind, busyText, doneText, body) {
   try {
     pause();
-    let job = await api(`/api/p/${S.slug}/${kind}`, { method: "POST" });
+    let job = await api(`/api/p/${S.slug}/${kind}`, { method: "POST", ...(body ? { body } : {}) });
     $("voiceBtn").disabled = $("renderBtn").disabled = $("draftBtn").disabled = true;
     status(busyText);
     $("statusStop").hidden = false;
@@ -1637,15 +1795,18 @@ function addMsg(kind, html) {
   return d;
 }
 
-// streams a Claude job's messages into a list, before the "working" line
-async function followJob(job, box, wait) {
+// streams a Claude job's messages into a list, before the "working" line. When the list is the
+// project chat and the user opens another project (which clears the chat), it stops following:
+// the job keeps running on the server, and attachChat() picks it up again when they come back.
+async function followJob(job, box, wait, slug = null) {
   let seen = 0;
   for (;;) {
+    if (slug && (S.slug !== slug || !box.contains(wait))) return { ...job, detached: true };
     for (const l of job.log.slice(seen)) {
       const d = document.createElement("div");
       d.className = "msg " + (l.kind === "text" ? "ai" : l.kind);
       d.textContent = l.text;
-      box.insertBefore(d, wait);
+      box.insertBefore(d, box.contains(wait) ? wait : null);
     }
     seen = job.log.length;
     box.scrollTop = box.scrollHeight;
@@ -1655,20 +1816,46 @@ async function followJob(job, box, wait) {
   }
 }
 
+// show and follow a Claude job of this project that is already running (started before the
+// project was reopened or the page reloaded)
+async function attachChat() {
+  const slug = S.slug;
+  if (!slug || S.chatJob) return false;
+  const st = await api(`/api/p/${slug}/stamp`).catch(() => null);
+  const running = (st?.jobs || []).find(j => j.kind === "chat");
+  if (!running || S.slug !== slug || S.chatJob) return false;
+  const job = await api(`/api/jobs/${running.id}?since=0`);
+  await runChat(job, slug);
+  return true;
+}
+
+async function runChat(job, slug) {
+  const wait = addMsg("thinking", '<span class="spinner"></span>Claude กำลังทำงาน…');
+  S.chatJob = job.id;
+  setSendStop(true);
+  try { await followJob(job, $("msgs"), wait, slug); }
+  finally {
+    wait.remove();
+    if (S.chatJob === job.id) { S.chatJob = null; setSendStop(false); }
+  }
+}
+
 async function sendChat(text) {
   if (!(await checkClaude())) return;
   const prefix = `[ฉาก ${S.cur + 1}] ${S.pick ? `[ชี้ที่: ${S.pick.desc}] ` : ""}`;
   addMsg("user", esc(text));
   clearPick();
-  const wait = addMsg("thinking", '<span class="spinner"></span>Claude กำลังทำงาน…');
+  const slug = S.slug;
+  let job;
   try {
-    const job = await api("/api/chat", { method: "POST", body: { slug: S.slug, text: prefix + text } });
-    S.chatJob = job.id;
-    setSendStop(true);
-    await followJob(job, $("msgs"), wait);
+    job = await api("/api/chat", { method: "POST", body: { slug, text: prefix + text } });
   } catch (e) {
-    addMsg("error", esc(e.message));
-  } finally { wait.remove(); S.chatJob = null; setSendStop(false); }
+    // the previous request is still running: show it (with a stop button) instead of failing
+    if (/กำลังทำงานอยู่/.test(e.message) && await attachChat()) return addMsg("error", "ข้อความนี้ยังไม่ได้ส่ง เพราะ Claude ทำงานก่อนหน้าอยู่ รอให้เสร็จหรือกดหยุด แล้วส่งใหม่");
+    return addMsg("error", esc(e.message));
+  }
+  try { await runChat(job, slug); }
+  catch (e) { addMsg("error", esc(e.message)); }
 }
 
 const PRESETS = [
@@ -1689,6 +1876,9 @@ async function newClipDialog(k = 0) {
   if ($("newBtn").disabled) return;
   if (!$("start").open) await goHome();
   let w = PRESETS[k].w, h = PRESETS[k].h, style = "explainer";
+  // each style's default channel (settings), shown and editable for this clip
+  const chans = (await api("/api/settings").catch(() => null))?.channels || {};
+  let chEdited = false;
   const body = `<div class="newDlg">
     <div class="styleRow">
       <button type="button" data-s="explainer" class="on"><b>อธิบาย</b><small>กราฟิกวาดเคลื่อนไหว ขนาดเดียว</small></button>
@@ -1700,6 +1890,7 @@ async function newClipDialog(k = 0) {
       <label>หัวข้อคลิป</label><textarea id="ncTopic" placeholder="เช่น วิธีล้างแคช Chrome, ทำไมเมสซี่ได้บัลลงดอร์ 8 ครั้ง"></textarea>
       <div class="two sizeOnly"><div><label>กว้าง (px)</label><input id="ncW" type="number" min="320" max="3840"></div><div><label>สูง (px)</label><input id="ncH" type="number" min="320" max="3840"></div></div>
       <div class="sizeOnly"><label>แนว</label><div class="orient"><button type="button" data-o="p">${icon("portrait")}ตั้ง</button><button type="button" data-o="l">${icon("landscape")}นอน</button></div></div>
+      <div><label>ชื่อช่อง</label><input id="ncCh" maxlength="40" placeholder="ไม่ใส่ชื่อช่อง (ตั้งค่าเริ่มต้นได้ที่ ⚙ ตั้งค่า)"></div>
       <div><label>ความยาว</label><select id="ncLen"><option value="">ตามค่าเริ่มต้น</option>${[30, 45, 60, 90, 120, 150, 180].map(v => `<option value="${v}">${v < 60 ? v + " วินาที" : v % 60 ? `${Math.floor(v / 60)} นาที ${v % 60} วินาที` : `${v / 60} นาที`}</option>`).join("")}</select></div>
     </div></div>`;
   const go = ask({ title: "สร้างคลิปใหม่", icon: "plus", body, actions: [{ label: "ยกเลิก" }, { label: "สร้าง", primary: true, icon: "sparkle", value: true }] });
@@ -1716,7 +1907,10 @@ async function newClipDialog(k = 0) {
     for (const x of $("dialogBody").querySelectorAll(".styleRow button")) x.classList.toggle("on", x === b);
     // documentary and editorial go out in both sizes, so they carry no size of their own
     $("dialogBody").querySelector(".newDlg").classList.toggle("docu", style !== "explainer");
+    if (!chEdited) $("ncCh").value = chans[style] || "";
   };
+  $("ncCh").value = chans[style] || "";
+  $("ncCh").oninput = () => { chEdited = true; };
   $("ncW").oninput = () => { w = +$("ncW").value || w; sync(); };
   $("ncH").oninput = () => { h = +$("ncH").value || h; sync(); };
   sync();
@@ -1724,14 +1918,16 @@ async function newClipDialog(k = 0) {
   // the fields stay in the closed dialog, so they are read after it closes
   const ok = await go;
   $("dialog").classList.remove("wide");
-  const topic = $("ncTopic").value.trim(), len = $("ncLen").value;
+  const topic = $("ncTopic").value.trim(), len = $("ncLen").value, ch = $("ncCh").value.trim();
   if (!ok) return;
   if (!topic) return status("ใส่หัวข้อคลิปก่อน", true);
-  createClip(topic, len, w, h, style);
+  // only a channel that differs from the style's default is sent; the engine fills in the default
+  const chTag = ch === (chans[style] || "") ? "" : ch ? ` [ช่อง ${ch}]` : " [ไม่ใส่ชื่อช่อง]";
+  createClip(topic, len, w, h, style, chTag);
 }
 $("newBtn").onclick = () => newClipDialog(0);
 
-async function createClip(topic, len, w, h, style = "explainer") {
+async function createClip(topic, len, w, h, style = "explainer", chTag = "") {
   const c = await api("/api/claude");
   if (!c.loggedIn) {
     if (await ask({ title: "ยังไม่ได้เชื่อมบัญชี Claude", icon: "user", body: "<p>Claude เป็นคนเขียนบทและออกแบบฉาก ต้องเชื่อมบัญชีก่อน</p>",
@@ -1749,7 +1945,7 @@ async function createClip(topic, len, w, h, style = "explainer") {
     // a documentary always goes out in both sizes, so it carries no size of its own
     const size = style === "documentary" ? " [สไตล์ สารคดี]" : style === "editorial" ? " [สไตล์ นิตยสาร]"
       : w === 1080 && h === 1920 ? "" : ` [ขนาด ${w}x${h}]`;
-    const job = await api("/api/chat", { method: "POST", body: { slug: null, text: topic + (len ? ` (ความยาว ${len} วินาที)` : "") + size } });
+    const job = await api("/api/chat", { method: "POST", body: { slug: null, text: topic + (len ? ` (ความยาว ${len} วินาที)` : "") + size + chTag } });
     $("createStop").hidden = false;
     $("createStop").onclick = () => api(`/api/jobs/${job.id}/stop`, { method: "POST" });
     const done = await followJob(job, log, wait);
@@ -1800,7 +1996,19 @@ async function openSettings() {
         <p class="fine">หาคีย์ได้ที่ aistudio.google.com › Get API key (ฟรี) คีย์เก็บไว้ในตัวแปรของ Windows บนเครื่องนี้เท่านั้น</p>
         <p class="fine" id="gmMsg"></p>
       </div>
+      <div class="setRow">
+        <h4>${icon("user")}ชื่อช่อง (แยกตามสไตล์)</h4>
+        <p class="fine">คลิปใหม่ของแต่ละสไตล์จะใส่ชื่อนี้ให้เอง เว้นว่างได้ถ้าไม่ต้องการ และแก้เป็นชื่ออื่นได้ทีละคลิปในหน้าสร้างคลิป</p>
+        ${[["explainer", "อธิบาย", "ป้ายมุมซ้ายบน เช่น BEHIND THE PITCH"], ["documentary", "สารคดี", "ป้าย @ ตรงกลางด้านล่าง เช่น @BehindThePitch"], ["editorial", "นิตยสาร", "ป้าย @ ตรงกลางด้านล่าง"]]
+          .map(([k, name, ph]) => `<div class="line"><label style="min-width:70px">${name}</label><input class="chIn" data-style="${k}" value="${esc(st.channels?.[k] || "")}" placeholder="${ph}" maxlength="40"></div>`).join("")}
+        <div class="line"><button type="button" id="chSave">บันทึกชื่อช่อง</button><span class="fine" id="chMsg"></span></div>
+      </div>
       <p class="fine">คลิปเก็บที่ ${esc(st.output_dir)}</p>`;
+    $("chSave").addEventListener("click", async () => {
+      const body = Object.fromEntries([...document.querySelectorAll(".chIn")].map(i => [i.dataset.style, i.value.trim()]));
+      try { await api("/api/settings/channels", { method: "POST", body }); $("chMsg").textContent = "บันทึกแล้ว"; S.channels = body; }
+      catch (e) { $("chMsg").textContent = e.message; }
+    });
     $("setLogin")?.addEventListener("click", async () => { await api("/api/settings/claude-login", { method: "POST" }); $("loginHelp").hidden = false; });
     $("setRecheck")?.addEventListener("click", reload);
     const saveKey = async key => {
