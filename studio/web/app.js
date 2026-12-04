@@ -464,15 +464,18 @@ async function scanLayout() {
         seen.add(key);
         found.push({ line: i + 1, level, text: `ภาพ: "${text}" ${msg}`, t, rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height } });
       };
-      if (r.left < -4 || r.right > W + 4 || r.top < -4 || r.bottom > H + 4) { add("error", "ล้นออกนอกจอ"); continue; }
-      if (el instanceof w.SVGElement) continue;
+      const svg = el instanceof w.SVGElement;
       // a decoration made only of punctuation (the big “ on a quote card) hangs outside its box
       // on purpose, and its line box is far taller than the glyph: only the screen edge counts
       const decor = !/[\p{L}\p{N}]/u.test(el.textContent);
-      const box = decor ? null : boxOf(el, w);
+      const box = svg || decor ? null : boxOf(el, w);
+      // a reveal mask (a box that clips) slides its words in and out of view during the scene's
+      // entrance and exit: measure them where they rest, not mid-slide
+      const rr = box && clips(box, w) ? restRect(el, doc) || r : r;
+      if (rr.left < -4 || rr.right > W + 4 || rr.top < -4 || rr.bottom > H + 4) { add("error", "ล้นออกนอกจอ", rr); continue; }
       if (box) {
         const b = box.getBoundingClientRect();
-        if (r.left < b.left - 4 || r.right > b.right + 4 || r.top < b.top - 4 || r.bottom > b.bottom + 4) add("error", "ใหญ่เกินกรอบ");
+        if (rr.left < b.left - 4 || rr.right > b.right + 4 || rr.top < b.top - 4 || rr.bottom > b.bottom + 4) add("error", "ใหญ่เกินกรอบ", rr);
       }
       for (const node of el.childNodes) {
         if (node.nodeType !== 3 || !node.textContent.trim()) continue;
@@ -499,7 +502,20 @@ async function scanLayout() {
   renderIssues(); renderSceneIssues(); renderTimeline();
 }
 
-const hasOwnText = el => [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+const clips = (box, w) => w.getComputedStyle(box).overflow !== "visible";
+// the text's rectangle with its own animated shift taken out (scale and rotation stay)
+function restRect(el, doc) {
+  const w = doc.defaultView, m = w.getComputedStyle(el).transform;
+  if (!m || m === "none") return null;
+  const keep = el.style.getPropertyValue("transform"), prio = el.style.getPropertyPriority("transform");
+  const t = new w.DOMMatrix(m);
+  t.e = 0; t.f = 0; t.m41 = 0; t.m42 = 0;
+  el.style.setProperty("transform", t.toString(), "important");
+  const r = textRect(el, doc);
+  el.style.setProperty("transform", keep, prio);
+  return r;
+}
+const hasOwnText = el =>[...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
 
 // the area the element's own words cover
 function textRect(el, doc) {
