@@ -281,7 +281,8 @@ explainer scene. Example project: `Desktop/Explainer/zombie-kmutnb-ep1`.
   default the line's `who`) and `overlay: {title, tag, cue, top}` (episode title, "ติดตามตอนที่ 2").
 - **Actions.** Actor: `enter {from, x?, run}`, `exit {to, run}`, `move {x, run}`, `jump`, `shake`,
   `mood {to}`, `turn {face}`, `show`, `hide`, `growl`. Shot: `camera {zoom, x, y}` (point to centre
-  on), `shakecam`, `flash {color}`, `sfx {kind}` (`whoosh pop click tick hit growl step drone`).
+  on), `shakecam`, `flash {color}`, `sfx {kind}` (`whoosh pop click tick hit growl step drone ring bang tear`;
+  takes come from `engine/sfx_lib/`, made with Earshot by `engine/sfx_lib.py`).
   Every `cue` must be verbatim in `say`; `at` is seconds from the line start.
 - **Puppet drawings** (`art/<name>.svg`, feet at the bottom centre of the viewBox, drawn facing
   right): `#mood-<name>` groups (one shown at a time; arms and eyes can live in them), `#mouth` and
@@ -459,7 +460,15 @@ famous song is named. Use it when the user asks for this look or a Studio messag
   frames cut from those clips (record them in `media/sources.json`) or free photos from Commons.
 
 **Scene types** (all take `label` (red chip) + `labelSub`, `media` (picture or clip), `focus`,
-`start`/`end` for clips, `bg`: `paper`/`dark`/`red` to override the default)
+`start`/`end` for clips, `bg`: `paper`/`dark`/`red` to override the default, and `mood`)
+
+**`mood` sets the sound effects of the scene. Give every scene one that fits what the line says:**
+- `calm` (the default): telling the story. Soft cuts and accents, no click on every word.
+- `dark`: death, loss, grief, prison, a tragedy. No pops, clicks or ticks; a soft whoosh, a low
+  sinking boom on the big word, a quiet drone under the scene.
+- `tense`: danger, a feud, a threat, a mystery building. A drone under the scene, heavy hits.
+- `hype`: a record, an award, a peak, a triumph. Big cinematic impacts and every accent.
+Never put playful sounds on a sad line: a scene about a death is `dark`, even inside a fun clip.
 
 | type | default bg | use for | fields |
 |---|---|---|---|
@@ -472,7 +481,7 @@ famous song is named. Use it when the user asks for this look or a Studio messag
 | `type` | dark | words only (dates, turning points) | the caption's accent is huge; optional small sticker `media` |
 | `cta` | paper | the ending | `pills: [{text, cue}]` (comment / follow), optional sticker `media` |
 
-Cuts are a red-and-black panel wipe with a whoosh. Thai inside a Latin display line is set in Kanit
+Cuts are a red-and-black panel wipe with a whoosh (soft in a `dark` scene). Thai inside a Latin display line is set in Kanit
 Black automatically. Check every scene with `python studio/snap.py <project> <n...>`.
 
 ## Troubleshooting

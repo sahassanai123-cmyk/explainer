@@ -105,7 +105,25 @@ const tl = gsap.timeline({ paused: true });
 const renderers = [];
 const PENDING = [];
 const SFX = [];
-function sfx(kind, t, gain = 1) { SFX.push({ kind, t: Math.max(0, t), gain }); }
+// Each scene's mood (scene.mood in the script) picks how its moments sound: the code below asks
+// for a sound by role (whoosh = the cut, click = text, pop = sticker or accent, hit = big word,
+// tick = counting, bang = stamp, ding = chip), and the mood swaps it, softens it or drops it.
+// [kind, gain] replaces a role; null leaves it silent; a role not listed plays as asked.
+const MOODS = {
+  calm: { click: null, whoosh: ["whoosh", 0.8], pop: ["pop", 0.8] },
+  dark: { click: null, pop: null, tick: null, whoosh: ["whoosh_soft", 0.8], hit: ["boom_low", 1], bang: ["boom_low", 0.9] },
+  tense: { click: null, pop: null, hit: ["hit", 1.1] },
+  hype: { hit: ["impact", 1], bang: ["impact", 0.9], pop: ["pop", 0.9] },
+};
+// a low bed under the whole scene for the heavy moods
+const MOOD_BED = { dark: ["drone", 0.45], tense: ["drone", 0.6] };
+let MOOD = "calm";
+function sfx(kind, t, gain = 1) {
+  const m = (MOODS[MOOD] || MOODS.calm)[kind];
+  if (m === null) return;
+  const [k, g] = m || [kind, 1];
+  SFX.push({ kind: k, t: Math.max(0, t), gain: gain * g });
+}
 
 function el(tag, cls, html) {
   const e = document.createElement(tag);
@@ -388,7 +406,7 @@ const SCENES = {
       const d = at(el("div", "abs label", `<span class="chip" style="font-size:40px;padding:14px 30px">${p.text}</span>`), L(120, 80) + k * 380, L(880, 1500));
       scene.appendChild(d);
       tl.fromTo(d, { scale: 0.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 10 * F, ease: BACK }, t);
-      sfx(k ? "ring" : "pop", t, 0.6);
+      sfx(k ? "ding" : "pop", t, 0.6);
     });
   },
 };
@@ -438,6 +456,8 @@ function build(data) {
     cam.appendChild(scene);
     const make = SCENES[s.type];
     if (!make) throw new Error(`unknown scene type "${s.type}" on line ${i + 1}`);
+    MOOD = MOODS[s.mood] ? s.mood : "calm";
+    if (MOOD_BED[MOOD]) SFX.push({ kind: MOOD_BED[MOOD][0], t: line.start, gain: MOOD_BED[MOOD][1] });
     make(scene, line, s);
     // cut: two skewed panels sweep across; the new scene appears under them
     if (i) {

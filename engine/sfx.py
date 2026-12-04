@@ -3,8 +3,8 @@
     python sfx.py <project_dir>
     python sfx.py <project_dir> --build <dir>   (read and write in another folder, e.g. the studio preview)
 
-Every sound is generated in code (no samples), with a seeded random pitch and
-pan per event so repeated sounds never sound identical.
+Each kind plays a take from sfx_lib/ (made with Earshot by sfx_lib.py) when it has one, else a
+sound generated in code; a seeded random take, pitch or pan per event keeps repeats different.
 """
 import json
 import sys
@@ -16,7 +16,7 @@ from pathlib import Path
 from common import build_dir
 
 SR = 48000
-PEAK_DB = -20.0  # effects sit well under the voice before the final loudnorm
+PEAK_DB = -12.0  # effects under the voice before the final loudnorm (-20 was too quiet to hear)
 
 
 def env(n, attack, decay):
@@ -148,6 +148,42 @@ SOUNDS = {"whoosh": whoosh, "pop": pop, "click": click, "tick": tick, "hit": hit
           "growl": growl, "step": step, "drone": drone, "ring": ring, "bang": bang, "tear": tear}
 LEVEL = {"whoosh": 0.8, "pop": 0.7, "click": 0.6, "tick": 0.25, "hit": 1.0,
          "growl": 0.9, "step": 0.45, "drone": 0.5, "ring": 0.6, "bang": 1.0, "tear": 0.9}
+# the moods' kinds: their Earshot takes, else the nearest synthesised sound
+for _k, (_like, _lvl) in {"whoosh_soft": ("whoosh", 0.6), "boom_low": ("hit", 0.9),
+                          "impact": ("hit", 1.0), "ding": ("pop", 0.6)}.items():
+    SOUNDS.setdefault(_k, SOUNDS[_like])
+    LEVEL.setdefault(_k, _lvl)
+
+
+# recorded-style takes made with Earshot (sfx_lib.py); a kind with none is synthesised above
+LIB = Path(__file__).resolve().parent / "sfx_lib"
+_takes = {}
+
+
+def takes(kind):
+    if kind not in _takes:
+        _takes[kind] = []
+        for f in sorted((LIB / kind).glob("*.wav")) if (LIB / kind).is_dir() else []:
+            with wave.open(str(f)) as w:
+                if w.getframerate() == SR and w.getsampwidth() == 2 and w.getnchannels() == 2:
+                    _takes[kind].append(np.frombuffer(w.readframes(w.getnframes()), np.int16).reshape(-1, 2) / 32768.0)
+    return _takes[kind]
+
+
+def render(kind, rng):
+    """One event as stereo samples, peak 1: a library take with a slight random pan,
+    else the synthesised sound panned by its own law."""
+    lib = takes(kind)
+    if lib:
+        st = lib[int(rng.integers(len(lib)))].copy()
+        p = rng.uniform(-0.15, 0.15)
+        st[:, 0] *= np.sqrt(1 - p)
+        st[:, 1] *= np.sqrt(1 + p)
+        return st / (np.max(np.abs(st)) + 1e-9)
+    sig, pan = SOUNDS[kind](rng)
+    sig = sig / (np.max(np.abs(sig)) + 1e-9)
+    pan = np.clip(pan, -1, 1) * np.ones(len(sig))
+    return np.stack([sig * np.sqrt((1 - pan) / 2), sig * np.sqrt((1 + pan) / 2)], axis=1)
 
 
 def main():
@@ -157,15 +193,10 @@ def main():
     out = np.zeros((total, 2))
     for i, ev in enumerate(data["events"]):
         rng = np.random.default_rng(1000 + i)
-        sig, pan = SOUNDS[ev["kind"]](rng)
-        sig = sig / (np.max(np.abs(sig)) + 1e-9) * LEVEL[ev["kind"]] * ev.get("gain", 1)
-        pan = np.clip(pan, -1, 1) * np.ones(len(sig))
+        st = render(ev["kind"], rng) * LEVEL[ev["kind"]] * ev.get("gain", 1)
         start = int(ev["t"] * SR)
-        end = min(start + len(sig), total)
-        seg = slice(start, end)
-        k = end - start
-        out[seg, 0] += sig[:k] * np.sqrt((1 - pan[:k]) / 2)
-        out[seg, 1] += sig[:k] * np.sqrt((1 + pan[:k]) / 2)
+        end = min(start + len(st), total)
+        out[start:end] += st[:end - start]
     out = out[: int(data["total"] * SR)]
     out *= 10 ** (PEAK_DB / 20) / (np.max(np.abs(out)) + 1e-9)
     pcm = (out * 32767).astype(np.int16)
