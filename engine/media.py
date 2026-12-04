@@ -349,8 +349,10 @@ def cutout(project, rel):
 
 def shot_kind(masks):
     """From person masks (2-D arrays, 1 = person) of a few frames: is it a close-up, and where is
-    the subject (centre of the person pixels, 0-1)? A close-up has people covering at least an
-    eighth of the frame, or one standing taller than half of it."""
+    the subject's head (0-1)? The head is taken near the top of the person: down 15% of their
+    height, across at the middle of their top 30% (so a raised arm doesn't pull it sideways).
+    Cropping on the head keeps faces in frame; the middle of the body cut them off.
+    A close-up has people covering at least an eighth of the frame, or one standing taller than half of it."""
     import numpy as np
     area, xs, ys, tall = [], [], [], []
     for m in masks:
@@ -359,9 +361,10 @@ def shot_kind(masks):
         area.append(frac)
         if frac > 0.002:
             yy, xx = np.nonzero(m)
-            xs.append(xx.mean() / m.shape[1])
-            ys.append(yy.mean() / m.shape[0])
-            tall.append((yy.max() - yy.min() + 1) / m.shape[0])
+            top, h = yy.min(), yy.max() - yy.min() + 1
+            xs.append(float(np.median(xx[yy < top + 0.3 * h])) / m.shape[1])
+            ys.append((top + 0.15 * h) / m.shape[0])
+            tall.append(h / m.shape[0])
     a = float(np.median(area)) if area else 0.0
     closeup = a >= 0.125 or (bool(tall) and float(np.median(tall)) > 0.5 and a >= 0.05)
     return {"closeup": bool(closeup), "x": round(float(np.median(xs)), 3) if xs else 0.5,
@@ -413,6 +416,10 @@ def use(project, rel, scene, name=None):
     f.write_bytes(json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8"))
     out = dst.relative_to(project).as_posix()
     record(project, out, **info, scene=int(scene))
+    try:  # where the person is, so the picture is cropped on their face
+        analyze(project, [out])
+    except Exception:
+        pass
     return {"file": out}
 
 

@@ -261,6 +261,24 @@ def check_editorial(project, profile, script):
             errors.append(f"{where}: caption has {len(accents)} [accent] parts; use at most one")
         if accents and (line.get("accentCue") or accents[0]) not in say:
             errors.append(f"{where}: accent cue \"{line.get('accentCue') or accents[0]}\" is not in say; set accentCue")
+        # the setup (text before [accent]) shows when the voice says it: a lone short word waits on
+        # screen meaning nothing, and words the voice never says can't be timed to it
+        setup = cap.split("[", 1)[0].strip() if accents else ""
+        if setup and re.search(r"[\u0E00-\u0E7F]", setup):
+            if len(re.sub(r"\s", "", setup)) < 4:
+                warnings.append(f"{where}: caption setup \"{setup}\" is one short word; make it a phrase that "
+                                f"reads on its own (e.g. \"ยกกระเป๋า [ที่สนามบิน]\", not \"ยก [กระเป๋า]\")")
+            elif not any(w[:n] in say for w in setup.split() for n in range(len(w), 2, -1)):
+                warnings.append(f"{where}: caption setup \"{setup}\" is not words from say, so it can't land "
+                                f"with the voice; use the words the voice says")
+        # a words-only scene whose words come late in the line: give it a picture to show meanwhile
+        if t in ("type", "number") and not s.get("media") and accents:
+            keys = [w[:n] for w in (setup or accents[0]).split() for n in range(len(w), 2, -1)]
+            hits = [say.find(k) for k in [setup] + keys + [line.get("accentCue") or accents[0]] if k and k in say]
+            wait = min(hits) / cps if hits else 0
+            if wait > 1.5:
+                warnings.append(f"{where}: its words land about {wait:.0f}s into the line; add a related picture "
+                                f"(media) to show big until then, or the screen holds only an outlined year/place")
         for k in ("cue", "titleCue", "stampCue"):
             if s.get(k) and s[k] not in say:
                 errors.append(f"{where}: {k} \"{s[k]}\" is not in say")

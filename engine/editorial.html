@@ -43,6 +43,11 @@
      marks and descenders are never clipped and the letters stay inside their box */
   .reveal { display: flex; overflow: hidden; padding: .34em 10px .38em 4px; margin: -.34em 0 0 -4px; }
   .reveal > span { display: inline-block; }
+  /* Kanit's Thai letters hang lower than Anton's: room below so a big Thai accent sits inside its mask */
+  .reveal.thpad { padding-bottom: .52em; }
+  /* a huge outlined word (the year, the place) that fills a words-only scene until its words land */
+  .ghost { position: absolute; font-family: "AntonE", "KanitE", sans-serif; line-height: .9; white-space: nowrap;
+    color: transparent; -webkit-text-stroke: 4px rgba(236, 228, 212, .55); text-transform: uppercase; pointer-events: none; }
 
   /* photos and footage */
   .pic { position: absolute; overflow: hidden; background: #222; }
@@ -62,13 +67,42 @@
   .band { position: absolute; left: 0; right: 0; height: 22px; background: var(--accent); }
   .stamp { position: absolute; font-weight: 900; color: var(--white); background: var(--accent); padding: 6px 22px 10px; font-size: 44px; white-space: nowrap; }
 
-  /* a vinyl record for song scenes */
-  .disc { position: absolute; border-radius: 50%;
-    background: radial-gradient(circle, var(--accent) 0 17%, #111 17.5% 19%, #1b1b1b 19.5% 100%);
-    box-shadow: 0 20px 50px rgba(0,0,0,.6); }
-  .disc::after { content: ""; position: absolute; inset: 6%; border-radius: 50%;
-    background: repeating-radial-gradient(circle, rgba(255,255,255,.05) 0 2px, transparent 2px 6px); }
-  .disc .hole { position: absolute; left: 50%; top: 50%; width: 3%; height: 3%; margin: -1.5% 0 0 -1.5%; border-radius: 50%; background: #0d0d0d; z-index: 2; }
+  /* a turntable for song scenes: deck, platter, a record whose printed label turns with it,
+     a sheen that stays put while the grooves turn under it, and a tonearm */
+  .deck { position: absolute; border-radius: 3.5%;
+    background: linear-gradient(160deg, #34343a 0%, #1d1d22 45%, #121215 100%);
+    box-shadow: 0 30px 70px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.12), inset 0 -2px 0 rgba(0,0,0,.5); }
+  .deck .platter { position: absolute; border-radius: 50%;
+    background: radial-gradient(circle, #0b0b0c 0 94%, #8d8f96 95%, #c9ccd3 97%, #5d6066 100%);
+    box-shadow: 0 6px 18px rgba(0,0,0,.6); }
+  .deck .knob { position: absolute; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #e7e9ee, #7c7f86 60%, #3a3c40);
+    box-shadow: 0 2px 6px rgba(0,0,0,.6); }
+  .deck .led { position: absolute; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+  .disc { position: absolute; border-radius: 50%; overflow: hidden;
+    background:
+      repeating-radial-gradient(circle, rgba(255,255,255,.045) 0 1px, rgba(0,0,0,0) 1px 3.5px),
+      conic-gradient(from 0deg, #161618, #222226 12%, #141416 30%, #1e1e22 52%, #131315 70%, #202024 86%, #161618),
+      #151517; }
+  .disc .gap { position: absolute; border-radius: 50%; border: 1.5px solid rgba(0,0,0,.55);
+    box-shadow: 0 0 0 1px rgba(255,255,255,.05); }
+  .disc .lbl { position: absolute; border-radius: 50%; background: var(--accent); color: var(--white);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    font-family: Anton, Kanit, sans-serif; line-height: 1.05; box-shadow: inset 0 0 0 3px rgba(0,0,0,.18); }
+  .disc .lbl .side { position: absolute; top: 13%; font-size: .55em; letter-spacing: .2em; opacity: .85; }
+  .disc .lbl .t { max-width: 72%; overflow: hidden; }
+  .disc .lbl .rpm { position: absolute; bottom: 12%; font-size: .5em; letter-spacing: .12em; opacity: .85; }
+  .disc .lbl .bar { position: absolute; left: 8%; right: 56%; top: 49%; height: 3px; background: rgba(0,0,0,.35); }
+  .disc .hole { position: absolute; left: 50%; top: 50%; width: 3%; height: 3%; margin: -1.5% 0 0 -1.5%; border-radius: 50%;
+    background: radial-gradient(circle, #d9dbe0 0 35%, #55585e 60%, #1a1a1a); z-index: 2; }
+  .sheen { position: absolute; border-radius: 50%; pointer-events: none; mix-blend-mode: screen;
+    background:
+      conic-gradient(from 300deg, rgba(255,255,255,0) 0deg, rgba(255,255,255,.22) 18deg, rgba(255,255,255,0) 40deg,
+                     rgba(255,255,255,0) 180deg, rgba(255,255,255,.16) 198deg, rgba(255,255,255,0) 220deg, rgba(255,255,255,0) 360deg),
+      radial-gradient(circle at 30% 25%, rgba(255,255,255,.10), rgba(255,255,255,0) 45%);
+    -webkit-mask: radial-gradient(circle, transparent 0 19%, #000 21% 100%);
+            mask: radial-gradient(circle, transparent 0 19%, #000 21% 100%); }
+  .deck svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
 
   /* transition: a band-coloured panel wipes across, then a black one */
   #wipe { position: absolute; inset: 0; z-index: 20; pointer-events: none; }
@@ -144,20 +178,43 @@ function cue(line, text, nth = 0) {
   }
   return idx >= 0 ? line.charT[idx] : line.start + 0.3;
 }
-// caption "setup [accent] tail": parts, plus when the accent lands
+// caption "setup [accent] tail": parts, plus when the accent lands (t) and when the setup does (ts).
+// The setup shows when the voice says it, not at the start of the line: a word on screen
+// seconds before it is heard reads as out of sync. A setup the voice doesn't say word for word
+// comes in just before the accent; with neither found, at the start as before.
 function captionParts(line) {
   const cap = line.caption || "";
   const m = cap.match(/^(.*?)\[([^\]]+)\](.*)$/);
   const setup = m ? m[1].trim() : cap.trim(), accent = m ? m[2].trim() : "", tail = m ? m[3].trim() : "";
+  const say = line.say || "", early = line.start + 5 * F;
+  const ai = accent ? say.indexOf(line.accentCue || accent) : -1;
   const t = accent ? cue(line, line.accentCue || accent) : line.start + 0.3;
-  return { setup, accent, tail, t };
+  let ts = early;
+  if (setup) {
+    // the whole setup, else the start of one of its words (a caption shortens what is said:
+    // "หนีไป" for "หนีความรุนแรง ไป..."); the last time it is said before the accent
+    const keys = [setup];
+    for (const w of setup.split(/\s+/)) for (let n = w.length; n >= 3; n--) keys.push(w.slice(0, n));
+    let si = -1;
+    for (const k of keys) {
+      si = ai >= 0 ? say.lastIndexOf(k, ai) : say.indexOf(k);
+      if (si >= 0) break;
+    }
+    if (si >= 0 && line.charT) ts = Math.max(early, line.charT[si] - 2 * F);
+    else if (accent) ts = Math.max(early, t - 0.6);
+    if (accent) ts = Math.min(ts, Math.max(early, t - 4 * F));
+  }
+  return { setup, accent, tail, t, ts };
 }
 
 // ---- building blocks --------------------------------------------------------------------
 // a line of text slammed up out of a mask at time t
 function slam(scene, html, x, y, cls, size, t, opts = {}) {
   const box = at(el("div", "abs reveal"), x, y);
-  if (/\bbig\b/.test(cls)) html = String(html).replace(/([\u0E00-\u0E7F]+)/g, '<span class="thb">$1</span>');
+  if (/\bbig\b/.test(cls) && /[\u0E00-\u0E7F]/.test(html)) {
+    html = String(html).replace(/([\u0E00-\u0E7F]+)/g, '<span class="thb">$1</span>');
+    box.classList.add("thpad");
+  }
   const span = el("span", cls, html);
   box.style.fontSize = size + "px";
   if (opts.color) span.style.color = opts.color;
@@ -182,6 +239,48 @@ function label(scene, html, x, y, t, chip) {
   const d = at(el("div", "abs label", chip ? `<span class="chip">${chip}</span>&nbsp;&nbsp;${html}` : html), x, y);
   scene.appendChild(d);
   tl.fromTo(d, { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 8 * F, ease: OUT }, t);
+  return d;
+}
+// a small "FIG." caption under a picture, kept within w (and the frame): shrunk down to 16px,
+// then wrapped, so a long credit never runs off the screen
+function fig(scene, text, x, y, t, w) {
+  const f = label(scene, text, x, y, t);
+  f.style.fontSize = "22px";
+  FITS.push(() => {
+    const room = Math.min(w, SW - x - 40), fw = f.getBoundingClientRect().width / K;
+    if (fw <= room) return;
+    const fs = 22 * room / fw;
+    f.style.fontSize = Math.max(16, fs) + "px";
+    if (fs < 16) Object.assign(f.style, { whiteSpace: "normal", width: room + "px", lineHeight: "1.35" });
+  });
+  return f;
+}
+// Words that land late leave a words-only scene empty while the voice gets there. The screen
+// never waits more than WAIT seconds with nothing in it: a picture shows big first and moves to
+// its corner when the words land (holdPic), and without a picture a huge outlined year or place
+// fills the frame (ghost) and dims as the words land.
+const WAIT = 1.0;
+function firstWords(line, c, more = []) {
+  return Math.min(...[c.setup && c.ts, c.accent && c.t, ...more].filter(v => typeof v === "number"), line.end);
+}
+function ghost(scene, line, s, until) {
+  const text = String(s.labelSub && /\d/.test(s.labelSub) ? s.labelSub : s.label || s.labelSub || "").replace(/<[^>]*>/g, "");
+  if (!text) return;
+  const g = at(el("div", "ghost", text), L(100, 60), L(300, 820), { fontSize: L(600, 520) + "px" });
+  scene.prepend(g);
+  FITS.push(() => {  // the whole word inside the frame
+    const w = g.getBoundingClientRect().width / K, room = SW - L(100, 60) - 70 - 50;  // its drift (70) and a margin
+    if (w > room) g.style.fontSize = (parseFloat(g.style.fontSize) * room / w) + "px";
+  });
+  tl.fromTo(g, { x: -160, opacity: 0 }, { x: 0, opacity: 1, duration: 18 * F, ease: OUT }, line.start + 2 * F);
+  tl.to(g, { x: 70, duration: line.end - line.start, ease: "none" }, line.start + 20 * F);
+  tl.to(g, { opacity: 0.28, duration: 10 * F, ease: "power1.out" }, until - 4 * F);
+  sfx("whoosh_soft", line.start + 2 * F, 0.5);
+}
+// a picture shown large from the start, shrinking into its corner spot `small` when the words land
+function holdPic(scene, line, s, big, small, until, tone, rot) {
+  const d = pic(scene, line, media(s), big, tone, { sticker: true, rot, t: line.start + 3 * F });
+  tl.to(d, { left: small.x, top: small.y, width: small.w, height: small.h, duration: 14 * F, ease: "power3.inOut" }, until - 10 * F);
   return d;
 }
 function rule(scene, x, y, w, t) {
@@ -234,6 +333,62 @@ function pic(scene, line, s, box, tone, opts = {}) {
 }
 function media(s) { return s.media ? s : null; }
 
+// A turntable in the scene's top corner (x, y: the deck's corner; D: the record's diameter).
+// The record turns at 33 1/3 rpm and its label carries the song's title, so the turning shows;
+// the sheen stays still over it like light from the room. The tonearm swings onto the record.
+function turntable(scene, line, s, c, x, y, D) {
+  const W = D * 1.3, H = D * 1.12, m = D * 0.06, px = v => v + "px";
+  const deck = at(el("div", "deck"), x, y, { width: px(W), height: px(H) });
+  const platter = el("div", "platter");
+  Object.assign(platter.style, { left: px(m - D * 0.02), top: px(m - D * 0.02), width: px(D * 1.04), height: px(D * 1.04) });
+  const disc = el("div", "disc");
+  Object.assign(disc.style, { left: px(m), top: px(m), width: px(D), height: px(D) });
+  for (const r of [0.92, 0.74, 0.56]) {  // the gaps between tracks
+    const g = el("div", "gap");
+    Object.assign(g.style, { left: px(D * (1 - r) / 2), top: px(D * (1 - r) / 2), width: px(D * r), height: px(D * r) });
+    disc.appendChild(g);
+  }
+  const ld = D * 0.36, title = String(s.title || c.accent || "").replace(/<[^>]*>/g, "");
+  const lbl = el("div", "lbl", `<span class="side">SIDE A</span><span class="t">${title}</span>`
+    + `<span class="bar"></span><span class="rpm">${s.year || ""}${s.year ? " · " : ""}33⅓ RPM</span>`);
+  Object.assign(lbl.style, { left: px((D - ld) / 2), top: px((D - ld) / 2), width: px(ld), height: px(ld), fontSize: px(D * 0.042) });
+  disc.appendChild(lbl);
+  disc.appendChild(el("div", "hole"));
+  const sheen = el("div", "sheen");
+  Object.assign(sheen.style, { left: px(m), top: px(m), width: px(D), height: px(D) });
+  for (const [kx, ky, kd, cls] of [[0.07, 0.93, 0.075, "knob"], [0.17, 0.95, 0.045, "knob"], [1.2, 0.98, 0.022, "led"]]) {
+    const k = el("div", cls);
+    Object.assign(k.style, { left: px(D * kx), top: px(D * ky), width: px(D * kd), height: px(D * kd) });
+    deck.appendChild(k);
+  }
+  // tonearm, drawn on a 1000-per-record grid: pivot top right, needle on the outer grooves
+  const u = D / 1000, P = [1170, 190];
+  deck.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 ${W / u} ${H / u}">
+    <defs><linearGradient id="armg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8a8d94"/><stop offset=".45" stop-color="#f1f3f6"/><stop offset="1" stop-color="#7a7d84"/></linearGradient></defs>
+    <circle cx="${P[0]}" cy="${P[1]}" r="78" fill="#0e0e10" stroke="rgba(255,255,255,.12)" stroke-width="3"/>
+    <g class="arm">
+      <path d="M${P[0] + 6} ${P[1] - 40} L${P[0] + 14} ${P[1] - 120}" stroke="url(#armg)" stroke-width="22" stroke-linecap="round"/>
+      <rect x="${P[0] - 22}" y="${P[1] - 175}" width="70" height="70" rx="14" fill="#2b2c30" stroke="#8a8d94" stroke-width="4"/>
+      <path d="M${P[0]} ${P[1]} L${P[0] - 20} 470 L930 650" fill="none" stroke="rgba(0,0,0,.45)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" transform="translate(14 18)"/>
+      <path d="M${P[0]} ${P[1]} L${P[0] - 20} 470 L930 650" fill="none" stroke="url(#armg)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M948 636 L888 700" stroke="#1c1d20" stroke-width="44" stroke-linecap="round"/>
+      <path d="M948 636 L888 700" stroke="url(#armg)" stroke-width="30" stroke-linecap="round"/>
+    </g>
+    <circle cx="${P[0]}" cy="${P[1]}" r="42" fill="url(#armg)" stroke="#2b2c30" stroke-width="4"/>
+  </svg>`);
+  deck.prepend(platter);
+  platter.after(disc);
+  disc.after(sheen);
+  scene.appendChild(deck);
+  const arm = deck.querySelector(".arm");
+  tl.fromTo(deck, { x: 500, opacity: 0 }, { x: 0, opacity: 1, duration: 16 * F, ease: OUT }, line.start + 4 * F);
+  tl.fromTo(arm, { rotation: -26, svgOrigin: `${P[0]} ${P[1]}` },
+    { rotation: 0, svgOrigin: `${P[0]} ${P[1]}`, duration: 20 * F, ease: "power2.inOut" }, line.start + 14 * F);
+  tl.fromTo(disc, { rotation: 0 }, { rotation: 360 * (line.end - line.start + 0.6) / 1.8, duration: line.end - line.start + 0.6, ease: "none" }, line.start);
+  return deck;
+}
+
 // ---- scenes -----------------------------------------------------------------------------
 // L(landscape, portrait): every position is written for both stages, 1920x1080 and 1080x1920.
 // Portrait keeps the top 150 px and the bottom 380 px (the apps' buttons and captions) for
@@ -245,14 +400,15 @@ const SCENES = {
     if (s.label) label(scene, s.labelSub || "", L(120, 80), L(96, 170), line.start, s.label);
     const rows = (s.rows || [c.setup]).filter(Boolean);
     const rh = L(196, 176), y0 = L(170, 240), fs = L(176, 160);
-    rows.forEach((r, k) => slam(scene, r, L(116, 76), y0 + k * rh, "th", fs, line.start + (3 + 5 * k) * F, { squeeze: 0.88 }));
+    const r0 = s.rows ? line.start + 3 * F : c.ts;  // hand-made rows are the hook itself; the setup waits for its word
+    rows.forEach((r, k) => slam(scene, r, L(116, 76), y0 + k * rh, "th", fs, r0 + 5 * k * F, { squeeze: 0.88 }));
     if (c.accent) {
       const b = slam(scene, c.accent, L(110, 70), y0 + rows.length * rh + L(20, 10), "big acc", L(330, 300), c.t, { sound: "hit", gain: 0.9 });
       fitLater(b, L(880, 930));
     }
     const box = L({ x: 1060, y: 150, w: 720, h: 760 }, { x: 150, y: 930, w: 780, h: 600 });
     pic(scene, line, media(s), box, "ht", { sticker: true, rot: 3, t: line.start + 6 * F });
-    if (s.fig) { const f = label(scene, s.fig, L(1090, 170), L(950, 1572), line.start + 12 * F); f.style.fontSize = "22px"; f.style.transform = "rotate(3deg)"; }
+    if (s.fig) fig(scene, s.fig, L(1090, 170), L(950, 1572), line.start + 12 * F, box.w - 40).style.transform = "rotate(3deg)";
     if (s.stamp) {
       const st = at(el("div", "stamp", s.stamp), L(1520, 640), L(80, 880), { transform: "rotate(-8deg)" });
       scene.appendChild(st);
@@ -293,9 +449,9 @@ const SCENES = {
     const tx = L(right ? 120 : 1000, 80);
     label(scene, s.labelSub || "", tx, L(120, 170), line.start + 2 * F, s.label);
     pic(scene, line, media(s), box, s.tone || "ht", { sticker: true, rot: right ? 3 : -3, t: line.start + 4 * F });
-    if (s.fig) label(scene, s.fig, box.x + 20, box.y + box.h + L(50, 40), line.start + 12 * F).style.fontSize = "22px";
+    if (s.fig) fig(scene, s.fig, box.x + 20, box.y + box.h + L(50, 40), line.start + 12 * F, box.w);
     const ty = L(330, 1190);
-    if (c.setup) fitLater(slam(scene, c.setup, tx, ty, "th", L(120, 104), line.start + 6 * F, { squeeze: 0.9 }), L(840, 920));
+    if (c.setup) fitLater(slam(scene, c.setup, tx, ty, "th", L(120, 104), c.ts, { squeeze: 0.9 }), L(840, 920));
     if (c.accent) fitLater(slam(scene, c.accent, tx, ty + L(170, 130), "th acc", L(170, 150), c.t, { squeeze: 0.88, sound: "pop", gain: 0.8 }), L(840, 920));
     if (c.tail) fitLater(slam(scene, c.tail, tx, ty + L(390, 310), "th", L(90, 80), c.t + 6 * F, { sound: false }), L(840, 920));
   },
@@ -308,7 +464,7 @@ const SCENES = {
     if (s.tone === "duo") scene.lastChild.style.opacity = ".6";
     label(scene, s.labelSub || "", L(120, 80), L(110, 170), line.start + 3 * F, s.label);
     const x = L(116, 76), y = L(600, 1130);
-    if (c.setup) fitLater(slam(scene, c.setup, x, y, "th", L(110, 100), line.start + 6 * F, { squeeze: 0.9, color: "var(--white)" }), L(1100, 920));
+    if (c.setup) fitLater(slam(scene, c.setup, x, y, "th", L(110, 100), c.ts, { squeeze: 0.9, color: "var(--white)" }), L(1100, 920));
     if (c.accent) {
       const b = slam(scene, c.accent, x - 6, y + L(140, 130), "th acc", L(170, 150), c.t, { squeeze: 0.88, sound: "pop", gain: 0.8 });
       b.firstChild.style.color = "var(--accent)";
@@ -327,16 +483,11 @@ const SCENES = {
     const c = captionParts(line);
     pic(scene, line, media(s), { x: 0, y: 0, w: SW, h: SH }, s.tone || "color");
     scene.appendChild(el("div", "shade"));
-    const d = L(560, 440);
-    const disc = at(el("div", "disc"), L(1290, 560), L(300, 300), { width: d + "px", height: d + "px" });
-    disc.appendChild(el("div", "hole"));
-    scene.appendChild(disc);
+    const deck = turntable(scene, line, s, c, L(1262, 520), L(250, 250), L(480, 400));
     const tt = c.accent ? c.t : line.start + 0.5;
-    tl.fromTo(disc, { x: 500, opacity: 0 }, { x: 0, opacity: 1, duration: 16 * F, ease: OUT }, line.start + 4 * F);
-    tl.fromTo(disc, { rotation: 0 }, { rotation: 360 * (line.end - line.start) / 1.8, duration: line.end - line.start, ease: "none" }, line.start);
     label(scene, s.labelSub || "", L(120, 80), L(110, 170), line.start + 3 * F, s.label || "NOW PLAYING");
     const x = L(116, 76), y = L(300, 1000);
-    if (c.setup) fitLater(slam(scene, c.setup, x, y, "th", L(96, 90), line.start + 6 * F, { squeeze: 0.9, color: "var(--white)" }), L(1100, 920));
+    if (c.setup) fitLater(slam(scene, c.setup, x, y, "th", L(96, 90), c.ts, { squeeze: 0.9, color: "var(--white)" }), L(1100, 920));
     const title = slam(scene, s.title || c.accent, x - 6, y + L(170, 120), "big", L(250, 230), tt, { sound: "hit", gain: 1, color: "var(--white)" });
     fitLater(title, L(1180, 930));
     if (s.year) slam(scene, s.year, x, y + L(460, 370), "big acc", L(110, 100), tt + 6 * F, { sound: false, color: "var(--accent)" });
@@ -374,11 +525,13 @@ const SCENES = {
     tl.fromTo(box, { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 8 * F, ease: OUT }, t - 4 * F);
     sfx("tick", t, 0.5); sfx("hit", t + dur, 0.9);
     const rows = (s.rows || [c.setup, c.tail].filter(Boolean));
-    rows.forEach((r, k) => fitLater(slam(scene, r, L(120, 80), L(560, 600) + k * L(150, 140), "th", L(104, 100), line.start + (6 + 5 * k) * F,
+    const r0 = s.rows ? t : Math.min(c.ts, t);  // the rows explain the number ("ขวบ"): never before it
+    rows.forEach((r, k) => fitLater(slam(scene, r, L(120, 80), L(560, 600) + k * L(150, 140), "th", L(104, 100), r0 + 5 * k * F,
       { squeeze: 0.9, color: k ? "var(--white)" : "var(--ink)", sound: false }), L(1000, 920)));
     const sb = L({ x: 1240, y: 560, w: 600, h: 380 }, { x: 170, y: 930, w: 740, h: 520 });
     if (s.media) pic(scene, line, media(s), sb, s.tone || "ht", { sticker: true, rot: -4, t: line.start + 8 * F });
-    if (s.fig) label(scene, s.fig, sb.x + 20, sb.y + sb.h + 40, line.start + 12 * F).style.fontSize = "22px";
+    else if (firstWords(line, c, [t - 4 * F]) - line.start > WAIT) ghost(scene, line, s, firstWords(line, c, [t - 4 * F]));
+    if (s.fig) fig(scene, s.fig, sb.x + 20, sb.y + sb.h + 40, line.start + 12 * F, sb.w);
   },
 
   // words only: a kicker, one huge line, a Thai line
@@ -386,10 +539,16 @@ const SCENES = {
     const c = captionParts(line);
     label(scene, s.labelSub || "", L(120, 80), L(140, 300), line.start + 2 * F, s.label);
     const x = L(116, 76), y = L(260, 420);
-    if (c.setup) fitLater(slam(scene, c.setup, x, y, "th", L(130, 120), line.start + 5 * F, { squeeze: 0.9 }), L(1680, 920));
+    if (c.setup) fitLater(slam(scene, c.setup, x, y, "th", L(130, 120), c.ts, { squeeze: 0.9 }), L(1680, 920));
     if (c.accent) fitLater(slam(scene, c.accent, x - 6, y + L(180, 170), "big acc", L(360, 300), c.t, { sound: "hit", gain: 1 }), L(1680, 940));
     if (c.tail) fitLater(slam(scene, c.tail, x, y + L(570, 520), "th", L(90, 84), c.t + 6 * F, { sound: false }), L(1680, 920));
-    if (s.media) pic(scene, line, media(s), L({ x: 1380, y: 120, w: 420, h: 300 }, { x: 520, y: 1100, w: 460, h: 330 }), s.tone || "ht", { sticker: true, rot: 4, t: line.start + 8 * F });
+    const small = L({ x: 1380, y: 120, w: 420, h: 300 }, { x: 520, y: 1100, w: 460, h: 330 });
+    const first = firstWords(line, c);
+    if (s.media && first - line.start > WAIT) {
+      holdPic(scene, line, s, L({ x: 560, y: 190, w: 1000, h: 700 }, { x: 90, y: 520, w: 900, h: 700 }), small, first, s.tone || "ht", 4);
+    } else if (s.media) {
+      pic(scene, line, media(s), small, s.tone || "ht", { sticker: true, rot: 4, t: line.start + 8 * F });
+    } else if (first - line.start > WAIT) ghost(scene, line, s, first);
   },
 
   // the ending: a big line plus comment / follow pills
@@ -398,7 +557,7 @@ const SCENES = {
     if (s.media) pic(scene, line, media(s), L({ x: 1080, y: 130, w: 700, h: 560 }, { x: 160, y: 230, w: 760, h: 600 }), s.tone || "ht", { sticker: true, rot: 3, t: line.start + 4 * F });
     const x = L(116, 76), y = L(130, 900);
     label(scene, s.labelSub || "", x + 4, y, line.start + 2 * F, s.label);
-    if (c.setup) fitLater(slam(scene, c.setup, x, y + 100, "th", L(110, 100), line.start + 5 * F, { squeeze: 0.9 }), L(900, 920));
+    if (c.setup) fitLater(slam(scene, c.setup, x, y + 100, "th", L(110, 100), c.ts, { squeeze: 0.9 }), L(900, 920));
     if (c.accent) fitLater(slam(scene, c.accent, x - 6, y + L(250, 230), "big acc", L(260, 220), c.t, { sound: "hit" }), L(900, 930));
     if (c.tail) fitLater(slam(scene, c.tail, x, y + L(530, 470), "th", L(110, 90), c.t + 5 * F, { sound: false, squeeze: 0.9 }), L(900, 920));
     (s.pills || []).forEach((p, k) => {

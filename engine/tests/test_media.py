@@ -89,7 +89,11 @@ def test_shot_kind_closeup_and_subject_position():
     big = np.zeros((90, 160)); big[10:90, 100:150] = 1          # a person filling the right side
     small = np.zeros((90, 160)); small[60:72, 20:26] = 1        # a far-away player on the left
     k = media.shot_kind([big, big, big])
-    assert k["closeup"] is True and k["x"] > 0.7 and 0.3 < k["y"] < 0.8
+    assert k["closeup"] is True and k["x"] > 0.7 and 0.1 < k["y"] < 0.35  # the head, near the person's top
+    # a standing figure with a raised arm: the focus is its head, not the middle of its body
+    stand = np.zeros((100, 60)); stand[5:20, 40:44] = 1; stand[15:25, 25:35] = 1; stand[25:95, 20:40] = 1
+    k = media.shot_kind([stand])
+    assert k["y"] < 0.3 and 0.35 < k["x"] < 0.65
     k = media.shot_kind([small, small, np.zeros((90, 160))])
     assert k["closeup"] is False and k["x"] < 0.3
     k = media.shot_kind([np.zeros((90, 160))] * 3)

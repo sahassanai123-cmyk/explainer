@@ -395,9 +395,9 @@ Scene types (media paths are inside the project, under `media/`):
 **Wide clips on a tall screen.** In 9:16, a 16:9 clip (or wide photo) in a `clip`/`full` scene that
 is a **wide shot** shows big across the middle (sides trimmed a little) with its top and bottom
 fading into a dark blurred copy, so a penalty keeps both the taker and the goal. A **close-up**
-fills the tall screen, cropped around the person. `media.py clip` decides which by itself
-(`media.py analyze <project>` redoes it for every file; results in `media/analysis.json`, with the
-person's position used as `focus`). Override per scene: `"fit": "cover"` (always fill) or
+fills the tall screen, cropped around the person. `media.py clip` and `media.py use` decide this by themselves (`media.py analyze <project>` redoes
+it for every file; results in `media/analysis.json`). The person's head becomes `focus`, so every
+crop (clips, photos, the editorial picture boxes) keeps the face in frame. Override per scene: `"fit": "cover"` (always fill) or
 `"fit": "wide"` (always the soft wide view). **Sharpness:** use clips of 1080p (at least 1280
 wide), cut-outs from photos at least ~700 px tall, framed photos at least ~600 px on the short
 side; `check.py` warns about anything smaller ("will look blurry").
@@ -454,6 +454,16 @@ famous song is named. Use it when the user asks for this look or a Studio messag
   **first** time the hook is sung, not a repeat: `python engine/media.py song <project> <url>`
   downloads the official audio and prints its lyrics with times. Use the scene type `song` there.
 - No subtitles: the words on screen are the caption (`setup [accent] tail`) and labels.
+- Timing: each part lands when the voice says it. The setup waits for its words (or the start of
+  one of them: `หนีไป` lands on `หนีความรุนแรง`), the accent on its cue, the tail after it. So the
+  setup must be words from `say`, and a phrase that reads on its own (`ยกกระเป๋า [ที่สนามบิน]`,
+  never `ยก [กระเป๋า]`): a lone short word on screen means nothing while it waits. `check.py` warns
+  on both.
+- Never an empty screen: when a words-only scene (`type`, `number` without a picture) has its words
+  late in the line, give it a related `media` picture. It shows big from the start and shrinks to
+  its corner when the words land. Without one the template fills the wait with a huge outlined
+  `labelSub` year (or `label` place), which is only a fallback. `check.py` warns when the words land
+  more than ~1.5 s in.
 - Channel: an `@handle` pill centred low on every frame: `"channel_handle"` in script.json, else
   `profile.channels.editorial`; none when both are empty.
 - Footage: official MVs, live and interview clips only (`media.py yt / yt-sheet / clip`); stills are
@@ -478,7 +488,7 @@ Never put playful sounds on a sad line: a scene about a death is `dark`, even in
 | `footage` | dark | real footage full screen | `tone` (default `mono`) |
 | `song` | dark | the song moment (with `"song"` on the line) | `title`, `year`; a record spins, the title slams in on the accent, flashes when the hook hits |
 | `number` | red | one big number counting up | `value`, `cue`, `rows` (two Thai lines), optional sticker `media`, `fig` |
-| `type` | dark | words only (dates, turning points) | the caption's accent is huge; optional small sticker `media` |
+| `type` | dark | words only (dates, turning points) | the caption's accent is huge; `media`: a related picture, big while the words wait, then a small sticker |
 | `cta` | paper | the ending | `pills: [{text, cue}]` (comment / follow), optional sticker `media` |
 
 Cuts are a red-and-black panel wipe with a whoosh (soft in a `dark` scene). Thai inside a Latin display line is set in Kanit
