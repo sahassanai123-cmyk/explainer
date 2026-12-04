@@ -1419,7 +1419,9 @@ async function postDialog() {
   const pick = want => (info.files.find(f => (want === "v") === vert(f)) || info.files[0]).name;
   const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
   const fileOpts = sel => info.files.map(f => `<option value="${esc(f.name)}" ${f.name === sel ? "selected" : ""}>${vert(f) ? "แนวตั้ง" : "แนวนอน"} · ${mmss(f.seconds)} นาที — ${esc(f.name)}</option>`).join("");
-  const reelOk = f => vert(f) && f.seconds >= 3 && f.seconds <= 90;
+  // Reels: vertical and at least 3 s. The API docs still say 90 s at most, but a 125 s Reel went
+  // through on 2026-12-04, so longer clips are allowed.
+  const reelOk = f => vert(f) && f.seconds >= 3;
   const fbFile = pick("v"), ytFile = pick(info.files.some(f => !vert(f)) ? "h" : "v");
   const pages = fb.connected ? fb.pages : [];
   // the page for this video: the one whose name is the video's channel ("@BehindThePitch" is the
@@ -1525,7 +1527,7 @@ async function postDialog() {
     const f = fileOf(q("pFbFile").value), reel = $("dialogBody").querySelector('input[name="pFbKind"][value="reel"]');
     reel.disabled = !reelOk(f);
     if (reel.disabled && reel.checked) $("dialogBody").querySelector('input[name="pFbKind"][value="video"]').checked = true;
-    q("pFbNote").textContent = reelOk(f) ? "Reels รับคลิปแนวตั้ง ยาว 3–90 วินาที" : `ไฟล์นี้ลง Reels ไม่ได้ (ต้องแนวตั้ง ยาว 3–90 วิ) จะลงเป็นวิดีโอแทน`;
+    q("pFbNote").textContent = reelOk(f) ? "Reels รับคลิปแนวตั้ง ยาว 3 วินาทีขึ้นไป" : `ไฟล์นี้ลง Reels ไม่ได้ (ต้องเป็นแนวตั้ง) จะลงเป็นวิดีโอแทน`;
   };
   const syncOn = () => {
     q("pYtCard").classList.toggle("off", !q("pYt").checked);

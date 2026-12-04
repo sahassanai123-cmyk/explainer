@@ -325,7 +325,8 @@ def _unix(publish_at):
 
 
 def facebook_upload(video, title="", desc="", page_id=None, reel=False, publish_at=None, progress=None):
-    """A Page video (any shape) or a Reel (9:16, 3-90 s). publish_at (ISO time, 10 min to 30 days
+    """A Page video (any shape) or a Reel (9:16, 3 s or more: the docs say 90 s at most,
+    but a 125 s Reel went through on 2026-12-04). publish_at (ISO time, 10 min to 30 days
     ahead for videos) schedules it instead of posting now."""
     video = Path(video)
     if not video.is_file():
@@ -337,12 +338,28 @@ def facebook_upload(video, title="", desc="", page_id=None, reel=False, publish_
         raise PublishError("ไม่พบเพจที่เลือก")
     token = page["token"]
     if reel:
-        start = _graph(f"{page_id}/video_reels", {"upload_phase": "start", "access_token": token}, method="POST", data=b"")
+        start = _retry(lambda: _graph(f"{page_id}/video_reels", {"upload_phase": "start", "access_token": token},
+                                      method="POST", data=b""))
         vid = start["video_id"]
-        size = video.stat().st_size
-        _request(start.get("upload_url") or f"https://rupload.facebook.com/video-upload/{FB_VER}/{vid}",
-                 video.read_bytes(), {"Authorization": f"OAuth {token}", "offset": "0", "file_size": str(size)},
-                 method="POST", timeout=900)
+        size, blob = video.stat().st_size, video.read_bytes()
+        url = start.get("upload_url") or f"https://rupload.facebook.com/video-upload/{FB_VER}/{vid}"
+        # one POST of the whole file; if it drops, Facebook says how many bytes arrived and the
+        # next try sends only the rest
+        sent = 0
+        for attempt in range(6):
+            try:
+                _request(url, blob[sent:], {"Authorization": f"OAuth {token}", "offset": str(sent), "file_size": str(size)},
+                         method="POST", timeout=900)
+                break
+            except (PublishError, urllib.error.URLError, OSError) as e:
+                if isinstance(e, PublishError) and not (e.code == 429 or (e.code or 0) >= 500) or attempt == 5:
+                    raise
+                time.sleep(min(60, 4 * 2 ** attempt))
+                try:
+                    st = _graph(vid, {"fields": "status", "access_token": token}).get("status", {})
+                    sent = int(st.get("uploading_phase", {}).get("bytes_transferred") or 0)
+                except (PublishError, urllib.error.URLError, OSError, ValueError):
+                    pass  # keep the old offset
         if progress:
             progress(size, size)
         params = {"upload_phase": "finish", "video_id": vid, "description": desc[:2200], "access_token": token}
