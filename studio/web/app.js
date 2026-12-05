@@ -563,12 +563,19 @@ async function scanLayout() {
       const decor = !/[\p{L}\p{N}]/u.test(el.textContent);
       const box = svg || decor ? null : boxOf(el, w);
       // a reveal mask (a box that clips) slides its words in and out of view during the scene's
-      // entrance and exit: measure them where they rest, not mid-slide
-      const rr = box && clips(box, w) ? restRect(el, doc) || r : r;
+      // entrance and exit: measure them where they rest, not mid-slide. The slide can sit on a
+      // wrapper (a big Thai word is a span inside the sliding span), so every element up to the
+      // mask is put back where it rests.
+      const rest = box && clips(box, w) ? restRect(el, doc, box) : null;
+      const rr = rest || r;
       if (rr.left < -4 || rr.right > W + 4 || rr.top < -4 || rr.bottom > H + 4) { add("error", "ล้นออกนอกจอ", rr); continue; }
       if (box) {
         const b = box.getBoundingClientRect();
         if (rr.left < b.left - 4 || rr.right > b.right + 4 || rr.top < b.top - 4 || rr.bottom > b.bottom + 4) add("error", "ใหญ่เกินกรอบ", rr);
+        // still sliding in this close to the cut: the word lands in the line's last moment
+        else if (rest && Math.abs(r.top - rest.top) + Math.abs(r.left - rest.left) > rest.height * 0.25) {
+          add("warn", "ขึ้นช้าไป ยังเลื่อนเข้าไม่สุดตอนตัดฉาก: ให้คำนี้มาก่อนท้ายประโยค หรือเติมคำหลังมันในบทพูด", r);
+        }
       }
       for (const node of el.childNodes) {
         if (node.nodeType !== 3 || !node.textContent.trim()) continue;
@@ -596,16 +603,22 @@ async function scanLayout() {
 }
 
 const clips = (box, w) => w.getComputedStyle(box).overflow !== "visible";
-// the text's rectangle with its own animated shift taken out (scale and rotation stay)
-function restRect(el, doc) {
-  const w = doc.defaultView, m = w.getComputedStyle(el).transform;
-  if (!m || m === "none") return null;
-  const keep = el.style.getPropertyValue("transform"), prio = el.style.getPropertyPriority("transform");
-  const t = new w.DOMMatrix(m);
-  t.e = 0; t.f = 0; t.m41 = 0; t.m42 = 0;
-  el.style.setProperty("transform", t.toString(), "important");
+// the text's rectangle with the animated shifts taken out (scale and rotation stay): its own and
+// every wrapper's up to the box that clips it
+function restRect(el, doc, box) {
+  const w = doc.defaultView, moved = [];
+  for (let p = el; p && p !== box; p = p.parentElement) {
+    const m = w.getComputedStyle(p).transform;
+    if (!m || m === "none") continue;
+    const t = new w.DOMMatrix(m);
+    if (!t.m41 && !t.m42) continue;
+    moved.push([p, p.style.getPropertyValue("transform"), p.style.getPropertyPriority("transform")]);
+    t.m41 = 0; t.m42 = 0;
+    p.style.setProperty("transform", t.toString(), "important");
+  }
+  if (!moved.length) return null;
   const r = textRect(el, doc);
-  el.style.setProperty("transform", keep, prio);
+  for (const [p, keep, prio] of moved) p.style.setProperty("transform", keep, prio);
   return r;
 }
 const hasOwnText = el =>[...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
@@ -1343,6 +1356,7 @@ async function fixReading(i, ta, word, start, end) {
     <label class="fine">ให้อ่านว่า (เขียนเป็นภาษาไทยตามเสียงที่ต้องการ)</label>
     <div class="line" style="display:flex;gap:8px"><input id="fixRead" value="${esc(word)}" style="flex:1"><button type="button" id="fixHear">${icon("play")}ฟัง</button></div>
     <label class="fine"><input type="checkbox" id="fixAll" checked> เปลี่ยนทุกฉากที่มีคำนี้</label>
+    <label class="fine"><input type="checkbox" id="fixSpell" checked> สะกดผิด: แก้คำบนจอและชื่อเฉพาะด้วย และเตือนถ้าคลิปต่อไปสะกดแบบเดิม (เอาติ๊กออกถ้าแค่เขียนให้เสียงอ่านถูก แต่บนจอสะกดแบบเดิม)</label>
     <label class="fine">ถ้าคำนี้มาจากคำภาษาอังกฤษ ใส่ไว้ด้วย คลิปต่อไปจะอ่านแบบนี้เอง (say_glossary)</label>
     <input id="fixEn" placeholder="เช่น Ballon d&#39;Or (เว้นว่างได้)">`;
   const go = ask({ title: "แก้คำอ่าน", icon: "text", body, actions: [{ label: "ยกเลิก" }, { label: "ใช้คำอ่านนี้", primary: true, value: true }] });
@@ -1352,20 +1366,27 @@ async function fixReading(i, ta, word, start, end) {
   $("fixHear").onclick = () => hear($("fixRead").value.trim(), false);
   $("fixRead").select();
   const ok = await go;
-  const read = $("fixRead").value.trim(), all = $("fixAll").checked, en = $("fixEn").value.trim();
+  const read = $("fixRead").value.trim(), all = $("fixAll").checked, spelling = $("fixSpell").checked, en = $("fixEn").value.trim();
   if (ta.isConnected) ta.focus();
   if (!ok || !read || read === word && !en) return;
   if (read !== word) {
-    // the open editor holds this line's newest words; the other lines come from the script
-    if (ta.isConnected) ta.value = all ? ta.value.split(word).join(read) : ta.value.slice(0, start) + read + ta.value.slice(end);
-    if (all) {
-      S.state.script.lines.forEach((l, k) => {
-        if (k === i || !l.say.includes(word)) return;
-        l.say = l.say.split(word).join(read);
-        queueSave(k, "say", l.say);
-      });
-      renderTimeline();
+    // the open editor holds this line's newest words: save them first, then the server swaps the
+    // word in say and in every cue that waits for it (and on screen, when it was misspelled)
+    if (ta.isConnected) {
+      ta.value = all ? ta.value.split(word).join(read) : ta.value.slice(0, start) + read + ta.value.slice(end);
+      queueSave(i, "say", ta.value);
     }
+    clearTimeout(S.saving);
+    try {
+      await saveNow();
+      status("กำลังแก้คำอ่าน…");
+      const r = await api(`/api/p/${S.slug}/reading`, { method: "POST", body: { word, read, spelling, lines: all ? null : [i] } });
+      const st = await api(`/api/p/${S.slug}`);
+      S.state = st; S.stamp = st.stamp;
+      renderTop(); renderIssues(); renderLen(); renderFacts(); renderTimeline();
+      await refreshPreview();
+      status(`แก้ "${word}" เป็น "${read}" แล้ว ${r.lines.length} ฉาก` + (spelling ? " · คลิปต่อไปจะเตือนถ้าสะกดแบบเดิม" : ""));
+    } catch (e) { status("แก้คำอ่านไม่สำเร็จ: " + e.message, true); return; }
   }
   if (en) {
     await api("/api/glossary", { method: "POST", body: { word: en, reading: read } });

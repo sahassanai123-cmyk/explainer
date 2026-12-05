@@ -72,7 +72,10 @@ values then apply to every later video.
   `npm i @fontsource/<font-id>` (for example `@fontsource/prompt`), then set `"font"` to its
   family name.
 - Pronunciation: if the user says a word sounds wrong, fix its Thai spelling in
-  `say_glossary` (and in the current script), then regenerate the voice.
+  `say_glossary` (and in the current script), then regenerate the voice. When the Thai spelling
+  itself was wrong, also add it to `say_fixes` (wrong -> right): `check.py` warns whenever a
+  later script uses the wrong one again. The Studio's "แก้คำอ่าน" does both, and changes the word
+  in every cue that waits for it.
 - Voice: `tts.elevenlabs.voice_id`. On the free ElevenLabs plan, only premade voices and voices the
   user made themselves (Voice Design) work through the API; Voice Library voices return
   HTTP 402. If the measured speaking rate changes, update `tts.chars_per_sec`.
@@ -161,7 +164,9 @@ Per line:
   key as its Thai reading, so the voice pronounces it like a Thai speaker: `Task Manager` →
   `ทาสก์ แมเนเจอร์`, `Ctrl Shift Delete` → `คอนโทรล ชิฟต์ ดีลีท`, `Chrome` → `โครม`. Use
   `profile.say_glossary` for the spelling when the word is there, so it stays consistent across
-  videos; add new words you transliterate to the glossary. Loanwords Thai people already write
+  videos; add new words you transliterate to the glossary. Names of people, teams and places
+  use the spelling Thai media use (search Thai news when the name is not in the glossary), never
+  a spelling on the left of `profile.say_fixes`. Loanwords Thai people already write
   in Thai (แคช คุกกี้ แอป ไฟล์ เว็บ) stay as they are. Numbers may stay as digits.
 - `caption`: the big on-screen words, usually 2–10 characters and never more than 16. Not a
   subtitle: pick the punchline of the line. On screen, English UI names stay in English as the
@@ -450,9 +455,23 @@ famous song is named. Use it when the user asks for this look or a Studio messag
   `"song": {"media": "media/audio/<id>.m4a", "start": <s>, "hold": 4, "fade": 1, "gain": 0.6}`.
   The voice stops after the line, the hook plays at full level for `hold` seconds (3–5), then fades
   out over `fade` while the next line is already speaking (`tts.py` leaves the gap, `songs.py`
-  builds `build/songs.wav`, `render.mjs` mixes it; the Studio preview plays it too). Pick the
-  **first** time the hook is sung, not a repeat: `python engine/media.py song <project> <url>`
-  downloads the official audio and prints its lyrics with times. Use the scene type `song` there.
+  builds `build/songs.wav`, `render.mjs` mixes it; the Studio preview plays it too). Use the scene
+  type `song` there.
+- **Which part of the song.** The few seconds anyone knows in one second, never a verse line:
+  - the **chorus hook**, usually the line with the title ("Billie Jean is not my lover", "We are
+    the champions, my friends", "No woman, no cry"), the first time it is sung;
+  - or the **signature riff** when the song is famous for it before anyone sings (Smells Like
+    Teen Spirit's guitar riff, Come As You Are's riff, Seven Nation Army): start where the full
+    riff comes in, the `intro` or first `repeat` candidate.
+  Find the studio recording ("<artist> <song> official audio", or the "<artist> - Topic" upload),
+  not a music video with a talking intro or a live take, then run
+  `python engine/media.py song <project> <url> --title "<song>" --hook "<the hook lyric as you know it>"`.
+  It prints `hooks`, best first: `hook` is the first time the song sings something like your
+  `--hook` (whisper mishears sung words, so it matches loosely; later times are listed in its
+  `why`), then `title`, `chorus`, `repeat` (a loud section the music repeats) and `intro` (the
+  instrumental opening, for riff songs). Take the `hook` start for a chorus, the `intro`/`repeat`
+  start for a riff. Read its `lyric`: when it is not the hook you meant, take the next time in
+  `why` or the `title`/`chorus` candidate, never a verse line.
 - No subtitles: the words on screen are the caption (`setup [accent] tail`) and labels.
 - Timing: each part lands when the voice says it. The setup waits for its words (or the start of
   one of them: `หนีไป` lands on `หนีความรุนแรง`), the accent on its cue, the tail after it. So the

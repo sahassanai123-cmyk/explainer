@@ -10,7 +10,9 @@ Where every file came from is kept in <project>/media/sources.json.
     python media.py yt      <project> "<query>" [--n 5]     YouTube search, metadata only
     python media.py yt-sheet <project> <video_url>          storyboard contact sheet with timestamps
     python media.py clip    <project> <video_url> <start> <end>   only those seconds, muted
-    python media.py song    <project> <video_url>           a song's audio (media/audio/<id>.m4a) + timed lyrics
+    python media.py song    <project> <video_url> [--title "<song>"] [--hook "<hook lyric>"]
+                                                             a song's audio (media/audio/<id>.m4a), timed
+                                                             lyrics, and where its hook or riff is
     python media.py cutout  <project> <media/file>           person cut out of the background (PNG)
     python media.py sheet   <project> <files...>             numbered contact sheet to look at
     python media.py use     <project> <media/cand/file> <scene#> [--as <name>]
@@ -296,9 +298,12 @@ def clip(project, url, start, end):
     return {"file": rel, "start": float(start), "end": float(end), "shot": kind}
 
 
-def song(project, url):
-    """A song's audio (editorial style hooks) as media/audio/<id>.m4a, with its lyrics and their
-    times (faster-whisper) so the first sung hook can be found: {"file", "lyrics": [[start, end, text]]}."""
+def song(project, url, title=None, hook=None):
+    """A song's audio (editorial style hooks) as media/audio/<id>.m4a, its sung lines with their
+    times (faster-whisper, word by word), and where its hook is (hooks.py): {"file", "hooks":
+    [{kind, start, end, lyric, why}], "lyrics": [[start, end, text]]}. Name the song (--title) and
+    the hook lyric as you know it (--hook "Billie Jean is not my lover") for the surest pick."""
+    import hooks
     project = Path(project)
     out_dir = project / "media" / "audio"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -311,19 +316,14 @@ def song(project, url):
     rel = out.relative_to(project).as_posix()
     record(project, rel, url=url, kind="song")
     lyr = out.with_suffix(".lyrics.json")
-    if lyr.exists():
-        lyrics = json.loads(lyr.read_text(encoding="utf-8"))
-    else:
-        from faster_whisper import WhisperModel
-        model = WhisperModel("small", device="cpu", compute_type="int8")
-        segs, _ = model.transcribe(str(out), language="en")
-        lyrics = []
-        for s in segs:
-            if s.start > 240:  # the first hook is always well inside the first four minutes
-                break
-            lyrics.append([round(s.start, 1), round(s.end, 1), s.text.strip()])
+    lyrics = json.loads(lyr.read_text(encoding="utf-8")) if lyr.exists() else []
+    # older files hold whole segments without word times, which often start seconds early
+    if not lyrics or len(lyrics[0]) < 4:
+        lyrics = hooks.transcribe(out)
         lyr.write_text(json.dumps(lyrics, ensure_ascii=False), encoding="utf-8")
-    return {"file": rel, "lyrics": lyrics}
+    found = hooks.find(out, lyrics, title, hook)
+    out.with_suffix(".hooks.json").write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"file": rel, "hooks": found, "lyrics": [l[:3] for l in lyrics]}
 
 
 # ---- local ------------------------------------------------------------------------------------
@@ -436,6 +436,7 @@ def main(argv=None):
     try:
         n = int(opt("--n", 0)) or None
         page, as_name = opt("--page"), opt("--as")
+        opt_title, opt_hook = opt("--title"), opt("--hook")
         cmd, project, *rest = argv
         if cmd == "commons":
             out = commons(project, rest[0], n or 8)
@@ -450,7 +451,7 @@ def main(argv=None):
         elif cmd == "clip":
             out = clip(project, rest[0], rest[1], rest[2])
         elif cmd == "song":
-            out = song(project, rest[0])
+            out = song(project, rest[0], opt_title, opt_hook)
         elif cmd == "cutout":
             out = cutout(project, rest[0])
         elif cmd == "sheet":

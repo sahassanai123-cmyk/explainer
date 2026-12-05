@@ -319,12 +319,62 @@ def speak(text, real):
     return {"audio": f"/speak/{name}", "voice": "ElevenLabs" if provider == "elevenlabs" else "Edge"}
 
 
-def add_glossary(word, reading):
-    """Teach every later video how to say a word (profile.json say_glossary)."""
+def add_glossary(word, reading, table="say_glossary"):
+    """Teach every later video how to say a word (profile.json say_glossary: English -> Thai
+    reading), or that a Thai spelling is wrong (say_fixes: wrong -> right, check.py warns)."""
     p = SKILL / "profile.json"
     profile = json.loads(p.read_text(encoding="utf-8"))
-    profile.setdefault("say_glossary", {})[word] = reading
-    p.write_text(json.dumps(profile, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    profile.setdefault(table, {})[word] = reading
+    write_json(p, profile)
+
+
+def swap_words(o, word, read, cues_only=False):
+    """Replace word in o's strings, in place: only under cue keys ("cue", "accentCue",
+    "titleCue", ...) when cues_only, else every string except file paths."""
+    items = o.items() if isinstance(o, dict) else enumerate(o) if isinstance(o, list) else ()
+    for k, v in list(items):
+        if isinstance(v, str):
+            named = isinstance(k, str)
+            cue = named and (k == "cue" or k.endswith("Cue"))
+            # file paths never change; say is replaced by the caller (once: read may contain word)
+            path = named and k in ("media", "src", "svg", "bg", "audio", "say")
+            if word in v and (cue if cues_only else not path):
+                o[k] = v.replace(word, read)
+        else:
+            swap_words(v, word, read, cues_only)
+
+
+def fix_reading(slug, word, read, lines=None, spelling=True):
+    """A word the voice reads wrong, fixed everywhere it is used: in say, in every cue that waits
+    for it (else the picture loses its timing), and when it was a wrong spelling, on screen, in
+    the project's names, and in profile.json say_fixes so later scripts are warned."""
+    project = project_dir(slug)
+    with lock(slug):
+        snapshot(project, "แก้คำอ่าน")
+        code, out = run(PY, "script_txt.py", str(project))  # pick up any hand edits to script.txt first
+        if code == 2:
+            run(PY, "script_txt.py", str(project), "--take", "txt")
+        script = read_json(project / "script.json")
+        changed = []
+        for i, line in enumerate(script["lines"]):
+            if lines is not None and i not in lines:
+                continue
+            before = json.dumps(line, ensure_ascii=False)
+            line["say"] = line.get("say", "").replace(word, read)
+            swap_words(line, word, read, cues_only=not spelling)
+            if json.dumps(line, ensure_ascii=False) != before:
+                changed.append(i + 1)
+        write_json(project / "script.json", script)
+        run(PY, "script_txt.py", str(project), "--take", "json")
+        if spelling:
+            st = read_json(project / "studio.json", {})
+            if any(word in n for n in st.get("names", [])):
+                st["names"] = [n.replace(word, read) for n in st["names"]]
+                write_json(project / "studio.json", st)
+    # a fix of two letters is a sound, not a spelling worth warning about in every later script
+    if spelling and len(word) >= 3:
+        add_glossary(word, read, "say_fixes")
+    return {"lines": changed}
 
 
 
@@ -1286,6 +1336,13 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/glossary":
                 add_glossary(data["word"].strip(), data["reading"].strip())
                 return self.send(200, {"ok": True})
+            if parts[:2] == ["api", "p"] and len(parts) == 4 and parts[3] == "reading":
+                word, read = data["word"].strip(), data["read"].strip()
+                if not word or not read or word == read:
+                    return self.send(400, {"error": "ไม่มีคำให้เปลี่ยน"})
+                lines = data.get("lines")
+                return self.send(200, fix_reading(parts[2], word, read, None if lines is None else set(lines),
+                                                  bool(data.get("spelling", True))))
             if url.path == "/api/chat":
                 if not claude_status()["loggedIn"]:
                     return self.send(409, {"error": "Claude Code ยังไม่ได้ล็อกอิน"})

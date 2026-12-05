@@ -52,6 +52,8 @@ THAI = [
     (r"estimated length (\d+)s vs target (\d+)s; aim for about (\d+) spoken characters \(now (\d+)\)",
      r"ความยาวประมาณ \1 วิ แต่เป้า \2 วิ บทพูดควรมีราว \3 ตัวอักษร (ตอนนี้ \4)"),
     (r"script has no lines", "บทยังไม่มีฉากเลย"),
+    (r'(say|caption) has "(.+)", a spelling the user corrected to "(.+)"',
+     r'"" เป็นคำที่เคยแก้แล้วว่าผิด ให้ใช้ ""'),
 ]
 
 
@@ -98,6 +100,17 @@ def svg_texts(project, scene):
     return " ".join(t for t in out if t)
 
 
+# marks and vowels that belong to the consonant before them, and vowels written before theirs
+FOLLOWS = set("ะัาำิีึืุู็่้๊๋์ํ")
+LEADS = set("เแโใไ")
+
+
+def cuts_syllable(text, a, b):
+    """True when text[a:b] starts or ends inside a Thai syllable."""
+    return (text[a] in FOLLOWS or (a > 0 and text[a - 1] in LEADS)
+            or (b < len(text) and text[b] in FOLLOWS) or text[b - 1] in LEADS)
+
+
 def near_misses(text, name):
     """Spots in text that look like name but are spelled differently."""
     hits, n = [], len(name)
@@ -110,10 +123,13 @@ def near_misses(text, name):
     while j >= 0:
         exact.append((j, j + n))
         j = low.find(target, j + 1)
-    for L in ((n,) if n < 7 else (n - 1, n, n + 1)):
+    for L in ((n,) if n < 7 else range(n - 2, n + 3)):
         for i in range(0, len(low) - L + 1):
             cand = low[i:i + L]
             if any(i < b and i + L > a for a, b in exact):
+                continue
+            # a window that cuts a Thai syllable is part of other words ("จากเกา|ะ" is not "จาเมกา")
+            if cuts_syllable(low, i, i + L):
                 continue
             if cand[0] != target[0] and cand[-1] != target[-1]:
                 continue

@@ -26,6 +26,16 @@ MAX_CAPTION = 16  # visible characters before the caption has to shrink
 LATIN = re.compile(r"[A-Za-z][A-Za-z0-9.+\-]*(?:\s+[A-Za-z][A-Za-z0-9.+\-]*)*")
 
 
+def corrected_spellings(line, fixes, where):
+    """Spellings the user corrected before (profile.json say_fixes, wrong -> right) that came back."""
+    out = []
+    for wrong, right in fixes.items():
+        for k in ("say", "caption"):
+            if wrong and wrong in (line.get(k) or ""):
+                out.append(f"{where}: {k} has \"{wrong}\", a spelling the user corrected to \"{right}\"")
+    return out
+
+
 def latin_problems(say, glossary):
     """English words left in a spoken line, each with a suggested Thai spelling."""
     lower = {k.lower(): v for k, v in glossary.items()}
@@ -156,6 +166,7 @@ def check_documentary(project, profile, script):
             for phrase, hint in latin_problems(say, profile.get("say_glossary", {})):
                 fix = f"write it as \"{hint}\"" if hint else "write how it sounds in Thai"
                 errors.append(f"{where}: say has English \"{phrase}\"; {fix}")
+        warnings += corrected_spellings(line, profile.get("say_fixes", {}), where)
         if t not in DOCU_SCENES:
             errors.append(f"{where}: unknown scene type {t!r}; use one of {', '.join(DOCU_SCENES)}")
             continue
@@ -250,6 +261,7 @@ def check_editorial(project, profile, script):
             for phrase, hint in latin_problems(say, profile.get("say_glossary", {})):
                 fix = f"write it as \"{hint}\"" if hint else "write how it sounds in Thai"
                 errors.append(f"{where}: say has English \"{phrase}\"; {fix}")
+        warnings += corrected_spellings(line, profile.get("say_fixes", {}), where)
         if t not in EDITORIAL_SCENES:
             errors.append(f"{where}: unknown scene type {t!r}; use one of {', '.join(EDITORIAL_SCENES)}")
             continue
@@ -347,6 +359,7 @@ def main():
             for phrase, hint in latin_problems(say, profile.get("say_glossary", {})):
                 fix = f"write it as \"{hint}\"" if hint else "write how it sounds in Thai"
                 errors.append(f"{where}: say has English \"{phrase}\"; {fix}")
+        warnings += corrected_spellings(line, profile.get("say_fixes", {}), where)
         accents = re.findall(r"\[([^\]]+)\]", cap)
         if len(accents) > 1:
             errors.append(f"{where}: caption has {len(accents)} [accent] parts; use at most one")
