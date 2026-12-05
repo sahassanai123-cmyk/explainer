@@ -306,10 +306,10 @@ def publish_info(slug):
 
 
 def save_publish_prefs(style, prefs):
-    """Remember this style's last choices (which platforms, which Facebook page, YouTube privacy)."""
+    """Remember this style's last choices (which platforms, YouTube channel, Facebook page, privacy)."""
     p = SKILL / "profile.json"
     profile = json.loads(p.read_text(encoding="utf-8"))
-    profile.setdefault("publish", {})[style] = {k: prefs[k] for k in ("youtube", "facebook", "page", "privacy") if k in prefs}
+    profile.setdefault("publish", {})[style] = {k: prefs[k] for k in ("youtube", "facebook", "yt_channel", "page", "privacy") if k in prefs}
     p.write_text(json.dumps(profile, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 

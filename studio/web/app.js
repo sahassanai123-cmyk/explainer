@@ -1445,6 +1445,13 @@ async function postDialog() {
   const norm = t => String(t || "").toLowerCase().replace(/[^a-z0-9฀-๿]/g, "");
   const byChannel = pages.find(p => info.channel && norm(p.name) === norm(info.channel))?.id;
   const page = byChannel || (pages.some(p => p.id === pr.page) ? pr.page : fb.default);
+  // the YouTube channel, picked the same way: a name match ("@BEHIND THE PITCH" is in
+  // "BEHIND THE PITCH STORY"), else this style's last choice, else the default
+  const ytChans = (yt.channels || (yt.channel_id ? [{ id: yt.channel_id, title: yt.channel }] : [])).filter(c => !c.error);
+  const ytByName = ytChans.find(c => info.channel && norm(c.title).startsWith(norm(info.channel)))?.id;
+  const ytChan = ytByName || (ytChans.some(c => c.id === pr.yt_channel) ? pr.yt_channel : (ytChans.find(c => c.id === yt.default) || ytChans[0])?.id);
+  const ytName = id => ytChans.find(c => c.id === id)?.title || "";
+  const ytDead = (yt.channels || []).filter(c => c.error);
   // a row of radio buttons drawn as one segmented control
   const seg = (name, opts, on) => `<div class="pSeg">${opts.map(([v, n]) =>
     `<label><input type="radio" name="${name}" value="${v}" ${v === on ? "checked" : ""}><span>${n}</span></label>`).join("")}</div>`;
@@ -1466,10 +1473,12 @@ async function postDialog() {
         <header>
           ${switchHtml("pYt", pr.youtube !== false, yt.connected)}
           <div class="pWho"><b class="pBrand yt">YouTube</b>
-            ${yt.connected ? `<span>${esc(yt.channel || "")}</span>` : `<span class="warnTxt">${esc(yt.error || "ยังไม่ได้เชื่อม")}</span>`}</div>
-          <button type="button" id="pYtLogin" class="ghost pSm">${yt.connected ? "เชื่อมใหม่" : "เชื่อม YouTube"}</button>
+            ${yt.connected ? `<span>${ytChans.length} ช่อง</span>` : `<span class="warnTxt">${esc(yt.error || "ยังไม่ได้เชื่อม")}</span>`}</div>
+          <button type="button" id="pYtLogin" class="ghost pSm" title="เลือกช่องในหน้าเข้าสู่ระบบของ Google: ช่องใหม่จะถูกเพิ่ม ช่องเดิมจะต่ออายุ">${yt.connected ? "เพิ่ม/เชื่อมช่องใหม่" : "เชื่อม YouTube"}</button>
         </header>
         <div class="pBody">
+          ${yt.connected ? field("ช่อง", `<select id="pYtChan">${ytChans.map(c => `<option value="${esc(c.id)}" ${c.id === ytChan ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select>`) : ""}
+          ${ytDead.length ? `<p class="fine warnTxt">หมดอายุ ต้องเชื่อมใหม่: ${ytDead.map(c => esc(c.title)).join(", ")}</p>` : ""}
           ${field("ไฟล์", `<select id="pYtFile">${fileOpts(ytFile)}</select>`)}
           ${field("การมองเห็น", seg("pYtPriv", [["private", "ส่วนตัว"], ["unlisted", "ไม่แสดง"], ["public", "สาธารณะ"]], pr.privacy || "private"))}
           <p class="fine">แอปยังไม่ผ่านการตรวจของ YouTube คลิปจะขึ้นเป็นส่วนตัวเสมอ · แนวตั้งไม่เกิน 3 นาทีเป็น Shorts</p>
@@ -1529,6 +1538,7 @@ async function postDialog() {
     const w = whenDate();
     form = {
       yt: q("pYt").checked, fb: q("pFb").checked, ytFile: q("pYtFile").value, priv: radio("pYtPriv"),
+      ytChan: yt.connected ? q("pYtChan").value : null,
       page: fb.connected ? q("pFbPage").value : null, fbFile: q("pFbFile").value, kind: radio("pFbKind"),
       title: q("pTitle").value.trim(), desc: q("pDesc").value, tags: q("pTags").value.split(",").map(s => s.trim()).filter(Boolean),
       cap: q("pCap").value, later: radio("pWhen") === "later",
@@ -1596,7 +1606,7 @@ async function postDialog() {
   $("dialog").classList.remove("wide");
   if (!ok || !form) return;
   const targets = [];
-  if (form.yt) targets.push({ platform: "youtube", file: form.ytFile, privacy: form.priv });
+  if (form.yt) targets.push({ platform: "youtube", file: form.ytFile, privacy: form.priv, channel: form.ytChan });
   if (form.fb) targets.push({ platform: "facebook", file: form.fbFile, page: form.page, reel: form.kind === "reel" });
   if (!targets.length) return status("ยังไม่ได้เลือก YouTube หรือ Facebook", true);
   if (form.yt && !form.title) return status("ใส่ชื่อคลิปก่อน", true);
@@ -1607,7 +1617,7 @@ async function postDialog() {
     const off = -when.getTimezoneOffset(), sign = off >= 0 ? "+" : "-", pad = n => String(Math.abs(n)).padStart(2, "0");
     publishAt = `${form.at}:00${sign}${pad(Math.trunc(off / 60))}:${pad(off % 60)}`;
   }
-  const where = targets.map(t => t.platform === "youtube" ? `YouTube (${yt.channel})` : `Facebook ${t.reel ? "Reels" : "วิดีโอ"} (${pages.find(p => p.id === t.page)?.name})`).join(" และ ");
+  const where = targets.map(t => t.platform === "youtube" ? `YouTube (${ytName(t.channel)})` : `Facebook ${t.reel ? "Reels" : "วิดีโอ"} (${pages.find(p => p.id === t.page)?.name})`).join(" และ ");
   const sure = await ask({ title: "ยืนยันการโพสต์", icon: "export",
     body: `<p>${publishAt ? `ตั้งเวลาโพสต์ ${esc(thaiWhen(form.at))}` : "โพสต์ทันที"} ไปที่ <b>${esc(where)}</b></p>${form.fb && !publishAt ? "<p class=\"fine\">Facebook จะเผยแพร่ให้ทุกคนเห็นทันที</p>" : ""}`,
     actions: [{ label: "ยกเลิก" }, { label: "ยืนยันโพสต์", primary: true, value: true }] });
@@ -1615,7 +1625,7 @@ async function postDialog() {
   try {
     let job = await api(`/api/p/${S.slug}/publish`, { method: "POST", body: {
       targets, title: form.title, desc: form.desc, tags: form.tags, fb_title: form.title, fb_desc: form.cap, publish_at: publishAt,
-      prefs: { youtube: form.yt, facebook: form.fb, page: form.page, privacy: form.priv } } });
+      prefs: { youtube: form.yt, facebook: form.fb, yt_channel: form.ytChan, page: form.page, privacy: form.priv } } });
     $("statusStop").hidden = false;
     $("statusStop").onclick = () => api(`/api/jobs/${job.id}/stop`, { method: "POST" });
     while (!job.done) {
@@ -1628,7 +1638,7 @@ async function postDialog() {
     const res = job.log.map(l => l.text).filter(t => t.startsWith("RESULT ")).map(t => JSON.parse(t.slice(7)));
     await ask({ title: job.ok ? "โพสต์แล้ว" : "โพสต์ไม่ครบ", icon: job.ok ? "check" : "alert",
       body: res.map(r => r.error ? `<p>✗ ${esc(r.platform)}: ${esc(r.error)}</p>`
-        : `<p>✓ ${esc(r.platform === "youtube" ? "YouTube" : "Facebook " + (r.kind === "reel" ? "Reels" : "วิดีโอ"))}${r.page ? " · " + esc(r.page) : ""}${r.publish_at ? " · ตั้งเวลาแล้ว" : ""}${r.privacy ? " · " + esc(r.privacy) : ""} <a href="${esc(r.url)}" target="_blank">เปิด</a></p>`).join("")
+        : `<p>✓ ${esc(r.platform === "youtube" ? "YouTube" : "Facebook " + (r.kind === "reel" ? "Reels" : "วิดีโอ"))}${r.page || r.channel ? " · " + esc(r.page || r.channel) : ""}${r.publish_at ? " · ตั้งเวลาแล้ว" : ""}${r.privacy ? " · " + esc(r.privacy) : ""} <a href="${esc(r.url)}" target="_blank">เปิด</a></p>`).join("")
         || `<p>${esc(job.log.slice(-3).map(l => l.text).join(" "))}</p>`,
       actions: [{ label: "ปิด", primary: true }] });
     status(job.ok ? "โพสต์เสร็จแล้ว" : "โพสต์ไม่ครบ ดูรายละเอียดในหน้าต่าง", !job.ok);

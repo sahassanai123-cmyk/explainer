@@ -1,9 +1,10 @@
 """Post finished videos to YouTube (and, later, Facebook) through their official APIs.
 
-    python publish.py youtube-login                 sign in once in the browser (opens Google's page)
-    python publish.py youtube-status                which channel is connected
+    python publish.py youtube-login                 sign in in the browser and pick a channel; run again per channel
+    python publish.py youtube-status                the connected channels
+    python publish.py youtube-default <channel_id>  the channel to upload to by default
     python publish.py youtube <video.mp4> --title "..." [--desc "..."] [--tags a,b] [--privacy private|unlisted|public]
-                      [--publish-at 2026-12-05T19:00:00+07:00] [--thumb cover.jpg] [--made-for-kids]
+                      [--publish-at 2026-12-05T19:00:00+07:00] [--thumb cover.jpg] [--made-for-kids] [--channel id]
 
     python publish.py facebook-setup                trade facebook_app.json's user token for Page tokens
     python publish.py facebook-status               the connected Pages
@@ -12,7 +13,8 @@
 
 Keys never live in the skill folder: everything is kept in %USERPROFILE%\\.explainer\\
   youtube_client.json   the OAuth "Desktop app" client the user downloaded from Google Cloud
-  youtube_token.json    the refresh token this script saves after sign-in
+  youtube_tokens.json   one refresh token per channel, saved after each sign-in
+                        (an older single youtube_token.json is moved into it on first use)
 
 Every command prints one JSON object; on failure {"error": ...} and exit code 1.
 Uploads from a Google Cloud project YouTube has not audited stay private whatever --privacy says;
@@ -36,7 +38,8 @@ from pathlib import Path
 
 HOME = Path(os.environ.get("EXPLAINER_KEYS") or Path.home() / ".explainer")
 YT_CLIENT = HOME / "youtube_client.json"
-YT_TOKEN = HOME / "youtube_token.json"
+YT_TOKEN = HOME / "youtube_token.json"    # before 2026-12-05: one channel only
+YT_TOKENS = HOME / "youtube_tokens.json"  # {"channels": {id: {"title", "refresh_token", "saved"}}, "default": id}
 YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -122,20 +125,57 @@ def youtube_login(timeout=300):
     tok = json.loads(body)
     if "refresh_token" not in tok:
         raise PublishError("Google ไม่ส่ง refresh token มา ลองเชื่อมใหม่อีกครั้ง")
-    HOME.mkdir(parents=True, exist_ok=True)
-    YT_TOKEN.write_text(json.dumps({"refresh_token": tok["refresh_token"], "saved": int(time.time())}), encoding="utf-8")
+    # The token belongs to the channel picked on Google's page: file it under that channel, so
+    # signing in for a second channel adds it instead of replacing the first.
+    ch = _my_channel(tok["access_token"])
+    if not ch:
+        raise PublishError("บัญชีที่เลือกยังไม่มีช่อง YouTube")
+    store = _tokens()
+    store["channels"][ch["id"]] = {"title": ch["snippet"]["title"], "refresh_token": tok["refresh_token"],
+                                   "saved": int(time.time())}
+    store["default"] = store.get("default") if store.get("default") in store["channels"] else ch["id"]
+    _save_tokens(store)
     return youtube_status()
 
 
-def _access_token():
-    if not YT_TOKEN.exists():
-        raise PublishError("ยังไม่ได้เชื่อม YouTube: รัน youtube-login ก่อน")
+def _my_channel(access_token):
+    _, _, body = _request("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
+                          headers={"Authorization": f"Bearer {access_token}"})
+    items = json.loads(body).get("items", [])
+    return items[0] if items else None
+
+
+def _save_tokens(store):
+    HOME.mkdir(parents=True, exist_ok=True)
+    YT_TOKENS.write_text(json.dumps(store, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _tokens():
+    """The saved channels. The first time, the older single-channel youtube_token.json is moved in
+    (its channel is looked up with its own token) and renamed to .old."""
+    if YT_TOKENS.exists():
+        store = json.loads(YT_TOKENS.read_text(encoding="utf-8"))
+        store.setdefault("channels", {})
+        return store
+    store = {"channels": {}, "default": None}
+    if YT_TOKEN.exists():
+        refresh = json.loads(YT_TOKEN.read_text(encoding="utf-8"))["refresh_token"]
+        ch = _my_channel(_refresh(refresh))
+        if ch:
+            store["channels"][ch["id"]] = {"title": ch["snippet"]["title"], "refresh_token": refresh,
+                                           "saved": int(time.time())}
+            store["default"] = ch["id"]
+            _save_tokens(store)
+            YT_TOKEN.replace(YT_TOKEN.with_suffix(".json.old"))
+    return store
+
+
+def _refresh(refresh_token):
     c = _client()
-    refresh = json.loads(YT_TOKEN.read_text(encoding="utf-8"))["refresh_token"]
     try:
         _, _, body = _request(TOKEN_URL, urllib.parse.urlencode({
             "client_id": c["client_id"], "client_secret": c.get("client_secret", ""),
-            "refresh_token": refresh, "grant_type": "refresh_token"}).encode(),
+            "refresh_token": refresh_token, "grant_type": "refresh_token"}).encode(),
             {"Content-Type": "application/x-www-form-urlencoded"})
     except PublishError as e:
         if "invalid_grant" in str(e) or "400" in str(e):
@@ -144,23 +184,60 @@ def _access_token():
     return json.loads(body)["access_token"]
 
 
+def _channel(channel=None):
+    """(channel id, its saved entry): the one asked for, else the default."""
+    store = _tokens()
+    if not store["channels"]:
+        raise PublishError("ยังไม่ได้เชื่อม YouTube: รัน youtube-login ก่อน")
+    cid = channel or store.get("default") or next(iter(store["channels"]))
+    if cid not in store["channels"]:
+        raise PublishError(f"ยังไม่ได้เชื่อมช่องนี้ ({cid}): กดเชื่อม YouTube แล้วเลือกช่องนั้น")
+    return cid, store["channels"][cid]
+
+
+def _access_token(channel=None):
+    return _refresh(_channel(channel)[1]["refresh_token"])
+
+
 def youtube_status():
-    token = _access_token()
-    _, _, body = _request("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
-                          headers={"Authorization": f"Bearer {token}"})
-    items = json.loads(body).get("items", [])
-    if not items:
-        return {"connected": True, "channel": None, "note": "บัญชีนี้ยังไม่มีช่อง YouTube"}
-    ch = items[0]
-    return {"connected": True, "channel": ch["snippet"]["title"], "channel_id": ch["id"]}
+    """Every connected channel, each checked with its own token (a dead token shows as expired).
+    "channel"/"channel_id" name the default, as before."""
+    store = _tokens()
+    if not store["channels"]:
+        raise PublishError("ยังไม่ได้เชื่อม YouTube: รัน youtube-login ก่อน")
+    chans = []
+    for cid, ent in store["channels"].items():
+        row = {"id": cid, "title": ent.get("title") or cid}
+        try:
+            ch = _my_channel(_refresh(ent["refresh_token"]))
+            if ch and ch["snippet"]["title"] != row["title"]:  # renamed on YouTube since sign-in
+                row["title"] = ent["title"] = ch["snippet"]["title"]
+                _save_tokens(store)
+        except PublishError as e:
+            row["error"] = str(e)
+        chans.append(row)
+    default = store.get("default") if store.get("default") in store["channels"] else chans[0]["id"]
+    top = next(c for c in chans if c["id"] == default)
+    return {"connected": any("error" not in c for c in chans), "channels": chans, "default": default,
+            "channel": top["title"], "channel_id": default, **({"error": top["error"]} if "error" in top else {})}
+
+
+def youtube_default(channel_id):
+    store = _tokens()
+    if channel_id not in store["channels"]:
+        raise PublishError("ไม่มีช่องนี้ในรายการ")
+    store["default"] = channel_id
+    _save_tokens(store)
+    return youtube_status()
 
 
 # ---- upload --------------------------------------------------------------------------------------
 
 def youtube_upload(video, title, desc="", tags=None, privacy="private", publish_at=None, thumb=None,
-                   made_for_kids=False, category="22", progress=None):
-    """Resumable upload of one video. publish_at (RFC 3339) schedules it: the video stays private
-    until then and YouTube makes it public at that time."""
+                   made_for_kids=False, category="22", progress=None, channel=None):
+    """Resumable upload of one video to channel (an id from youtube-status; default if None).
+    publish_at (RFC 3339) schedules it: the video stays private until then and YouTube makes it
+    public at that time."""
     video = Path(video)
     if not video.is_file():
         raise PublishError(f"ไม่พบไฟล์ {video}")
@@ -171,7 +248,8 @@ def youtube_upload(video, title, desc="", tags=None, privacy="private", publish_
     meta = {"snippet": {"title": title, "description": desc[:5000], "tags": [t.strip() for t in (tags or []) if t.strip()][:30],
                         "categoryId": category, "defaultLanguage": "th", "defaultAudioLanguage": "th"},
             "status": status}
-    token = _access_token()
+    cid, ent = _channel(channel)
+    token = _refresh(ent["refresh_token"])
     size = video.stat().st_size
     _, headers, _ = _retry(lambda: _request(
         "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
@@ -218,7 +296,7 @@ def youtube_upload(video, title, desc="", tags=None, privacy="private", publish_
             if progress:
                 progress(sent, size)
     vid = result["id"]
-    out = {"platform": "youtube", "id": vid, "url": f"https://youtu.be/{vid}",
+    out = {"platform": "youtube", "id": vid, "url": f"https://youtu.be/{vid}", "channel": ent.get("title") or cid,
            "privacy": result.get("status", {}).get("privacyStatus"), "publish_at": publish_at}
     if thumb and Path(thumb).is_file():
         try:
@@ -409,7 +487,7 @@ def facebook_upload(video, title="", desc="", page_id=None, reel=False, publish_
 
 def batch(spec_path):
     """spec: {"project": dir, "title", "desc", "tags": [...], "publish_at": ISO|null,
-    "targets": [{"platform": "youtube", "file", "privacy"} | {"platform": "facebook", "file", "page", "reel"}]}.
+    "targets": [{"platform": "youtube", "file", "privacy", "channel"} | {"platform": "facebook", "file", "page", "reel"}]}.
     Posts each target in turn, prints "RESULT <json>" per target, and records every result in the
     project's studio.json "posts". One failure does not stop the others."""
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
@@ -427,7 +505,8 @@ def batch(spec_path):
         try:
             if t["platform"] == "youtube":
                 r = youtube_upload(t["file"], spec.get("title", ""), spec.get("desc", ""), spec.get("tags") or [],
-                                   t.get("privacy", "private"), spec.get("publish_at"), progress=progress)
+                                   t.get("privacy", "private"), spec.get("publish_at"), progress=progress,
+                                   channel=t.get("channel"))
             else:
                 r = facebook_upload(t["file"], spec.get("fb_title", spec.get("title", "")), spec.get("fb_desc") or spec.get("desc", ""),
                                     t.get("page"), bool(t.get("reel")), spec.get("publish_at"), progress=progress)
@@ -472,11 +551,14 @@ def main(argv=None):
         privacy, publish_at, thumb = opt("--privacy", "private"), opt("--publish-at"), opt("--thumb")
         kids = flag("--made-for-kids")
         page, reel = opt("--page"), flag("--reel")
+        channel = opt("--channel")
         cmd, *rest = argv
         if cmd == "youtube-login":
             out = youtube_login()
         elif cmd == "youtube-status":
             out = youtube_status()
+        elif cmd == "youtube-default":
+            out = youtube_default(rest[0])
         elif cmd == "youtube":
             last = [0]
 
@@ -486,7 +568,7 @@ def main(argv=None):
                     last[0] = pct
                     print(f"uploaded {pct}%", file=sys.stderr, flush=True)
             out = youtube_upload(rest[0], title, desc, tags.split(",") if tags else [], privacy, publish_at, thumb, kids,
-                                 progress=progress)
+                                 progress=progress, channel=channel)
         elif cmd == "batch":
             out = batch(rest[0])
         elif cmd == "facebook-setup":
