@@ -1085,7 +1085,25 @@ def settings_state():
             "preview": {"provider": profile["tts"].get("preview", "edge"), "voice": gm.get("voice"), "model": gm.get("model")},
             "voice": {"name": el.get("voice_name"), "model": el.get("model"),
                       "preview": profile["tts"].get("edge", {}).get("voice")},
-            "output_dir": profile["output_dir"], "duration_sec": profile["duration_sec"]}
+            "output_dir": profile["output_dir"], "duration_sec": profile["duration_sec"],
+            "claude_model": profile.get("claude_model") or ""}
+
+
+CLAUDE_MODELS = ("", "opus", "sonnet", "haiku")
+
+
+def save_claude_model(model):
+    """The Claude model Studio's chats run on ("" is the account's default)."""
+    if model not in CLAUDE_MODELS:
+        raise RuntimeError("ไม่รู้จักรุ่นนี้")
+    p = SKILL / "profile.json"
+    profile = json.loads(p.read_text(encoding="utf-8"))
+    if model:
+        profile["claude_model"] = model
+    else:
+        profile.pop("claude_model", None)
+    write_json(p, profile)
+    return {"claude_model": model}
 
 
 def read_json_text(text):
@@ -1121,6 +1139,9 @@ def start_chat(slug, text, topic=None):
            "--append-system-prompt", system_prompt(cwd if slug else "(ยังไม่มี ให้สร้างใหม่)")]
     if session:
         cmd += ["--resume", session]
+    model = load_profile().get("claude_model")
+    if model:
+        cmd += ["--model", model]
     job = Job("chat", slug)
 
     def work():
@@ -1168,6 +1189,8 @@ def start_chat(slug, text, topic=None):
             except LookupError:
                 proj = None
             if proj:
+                if not job.result:
+                    job.result = {"partial": proj.name}  # the start page offers to carry on there
                 st = read_json(proj / "studio.json", {})
                 if sid:
                     st["claude_session"] = sid
@@ -1313,6 +1336,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, start_process_job("ytlogin", None, [PY, str(ENGINE / "publish.py"), "youtube-login"]).view(0))
             if url.path == "/api/settings/channels":
                 return self.send(200, save_channels(data))
+            if url.path == "/api/settings/claude-model":
+                try:
+                    return self.send(200, save_claude_model(str(data.get("model") or "")))
+                except RuntimeError as e:
+                    return self.send(400, {"error": str(e)})
             if url.path == "/api/settings/gemini":
                 try:
                     return self.send(200, save_gemini_key(data.get("key", "")))
@@ -1355,6 +1383,14 @@ class Handler(BaseHTTPRequestHandler):
                 project = project_dir(slug)
                 if what == "refresh":
                     return self.send(200, refresh(slug))
+                if what == "topic":
+                    # the clip's name on the start page (the post title stays the post's own)
+                    topic = str(data.get("topic") or "").strip()[:200]
+                    with lock(slug):
+                        st = read_json(project / "studio.json", {})
+                        st["topic"] = topic
+                        write_json(project / "studio.json", st)
+                    return self.send(200, {"topic": topic})
                 if what == "undo":
                     with lock(slug):
                         x = undo(project)

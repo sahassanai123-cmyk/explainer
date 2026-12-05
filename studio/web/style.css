@@ -569,3 +569,4 @@ dialog::backdrop { background: rgba(8, 9, 11, .62); }
 .pCard:hover .acts, .pCard:focus-within .acts { opacity: 1; }
 .pCard .acts button { padding: 2px 7px; font-size: 12px; }
 .pCard .acts .ic { width: 13px; height: 13px; }
+.msg.resume { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: transparent; padding-left: 0; }

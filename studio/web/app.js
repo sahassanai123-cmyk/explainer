@@ -141,6 +141,24 @@ $("projSearch").oninput = () => drawProjects();
 const STYLE_NAME = { explainer: "อธิบาย", documentary: "สารคดี", editorial: "นิตยสาร" };
 const chanKey = c => String(c || "").toLowerCase().replace(/[^a-z0-9฀-๿]/g, "");
 S.projFilter = "";
+async function renameClip(slug) {
+  const p = (S.projects || []).find(x => x.slug === slug) || {};
+  const now = p.topic || p.title || p.hook || slug;
+  const go = ask({ title: "เปลี่ยนชื่อคลิป", icon: "text",
+    body: `<input id="renameIn" maxlength="200" value="${esc(now)}" style="width:100%;background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:6px 9px">
+      <p class="fine">ชื่อนี้ใช้ในหน้าแรกเท่านั้น ชื่อโพสต์ YouTube แก้ได้ตอนโพสต์ · โฟลเดอร์ยังเป็น ${esc(slug)}</p>`,
+    actions: [{ label: "ยกเลิก" }, { label: "บันทึก", primary: true, value: true }] });
+  $("renameIn").select();
+  $("renameIn").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("dialog").querySelector("button.primary")?.click(); } };
+  if (!(await go)) return;
+  const topic = $("renameIn").value.trim();
+  if (!topic || topic === now) return;
+  try {
+    await api(`/api/p/${slug}/topic`, { method: "POST", body: { topic } });
+    p.topic = topic; drawProjects();
+  } catch (e) { status("เปลี่ยนชื่อไม่สำเร็จ: " + e.message, true); }
+}
+
 function drawProjects() {
   const all = S.projects || [];
   const fkey = c => chanKey(c) || "-";  // "-": clips without a channel ("" is the "all" chip)
@@ -183,13 +201,14 @@ function drawProjects() {
         <b class="pTitle"${p.topic && p.title ? ` title="ชื่อโพสต์: ${esc(p.title)}"` : ""}>${esc(p.topic || p.title || p.hook || p.slug)}</b>
         <small class="pSlug">${esc(p.slug)} · ${p.lines} ฉาก${p.seconds ? ` · ${fmt(p.seconds)}` : ""}</small>
         <div class="pFoot"><span class="pBadges">${badges}</span>
-          <span class="acts"><button type="button" class="ghost" data-q="draft" title="ส่งออกร่างเข้าคิว">${icon("draft")}ร่าง</button><button type="button" class="ghost" data-q="render" title="ส่งออกเข้าคิว (เสียงจริงถ้าพากย์แล้ว ไม่งั้นใช้เสียงฟรี)">${icon("export")}ส่งออก</button></span></div>
+          <span class="acts"><button type="button" class="ghost" data-r="1" title="เปลี่ยนชื่อคลิป">${icon("text")}</button><button type="button" class="ghost" data-q="draft" title="ส่งออกร่างเข้าคิว">${icon("draft")}ร่าง</button><button type="button" class="ghost" data-q="render" title="ส่งออกเข้าคิว (เสียงจริงถ้าพากย์แล้ว ไม่งั้นใช้เสียงฟรี)">${icon("export")}ส่งออก</button></span></div>
       </div>
     </div>`;
   }
   $("projectGrid").innerHTML = html || `<p class="muted">${q || S.projFilter ? "ไม่พบคลิปที่ตรงกัน" : "ยังไม่มีคลิป เริ่มจากสร้างคลิปใหม่ทางซ้าย"}</p>`;
   for (const c of $("projectGrid").querySelectorAll(".pCard")) {
     c.onclick = e => {
+      if (e.target.closest("button[data-r]")) return renameClip(c.dataset.slug);
       const b = e.target.closest("button[data-q]");
       if (b) return enqueue(c.dataset.slug, b.dataset.q);
       openProject(c.dataset.slug);
@@ -2115,11 +2134,24 @@ async function runChat(job, slug) {
   const wait = addMsg("thinking", '<span class="spinner"></span>Claude กำลังทำงาน…');
   S.chatJob = job.id;
   setSendStop(true);
-  try { await followJob(job, $("msgs"), wait, slug); }
+  let end;
+  try { end = await followJob(job, $("msgs"), wait, slug); }
   finally {
     wait.remove();
     if (S.chatJob === job.id) { S.chatJob = null; setSendStop(false); }
   }
+  // stopped halfway (a usage limit, a crash): one click carries on in the same Claude session
+  if (end && end.done && end.ok === false && !end.detached && S.slug === slug) resumeButton($("msgs"), () => sendChat(RESUME));
+}
+
+const RESUME = "ทำต่อจากที่ค้างไว้ให้เสร็จ";
+function resumeButton(box, go) {
+  const d = document.createElement("div");
+  d.className = "msg resume";
+  d.innerHTML = `<button type="button" class="primary">${icon("play")}ทำต่อ</button> <span class="fine">ให้ Claude ทำต่อจากที่ค้าง (ถ้าโควตาหมด รอถึงเวลารีเซ็ตก่อน)</span>`;
+  d.querySelector("button").onclick = () => { d.remove(); go(); };
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
 }
 
 async function sendChat(text) {
@@ -2233,7 +2265,14 @@ async function createClip(topic, len, w, h, style = "explainer", chTag = "") {
     $("createStop").onclick = () => api(`/api/jobs/${job.id}/stop`, { method: "POST" });
     const done = await followJob(job, log, wait);
     if (done.result?.project) { log.hidden = true; return openProject(done.result.project); }
-    if (!done.ok) throw new Error("สร้างคลิปไม่สำเร็จ ดูข้อความด้านบน");
+    if (!done.ok) {
+      const part = done.result?.partial;
+      const d = document.createElement("div");
+      d.className = "msg error";
+      d.textContent = part ? `สร้างคลิปค้างไว้ที่ ${part} ดูข้อความด้านบน` : "สร้างคลิปไม่สำเร็จ ดูข้อความด้านบน";
+      log.appendChild(d);
+      if (part) resumeButton(log, async () => { log.hidden = true; await openProject(part); sendChat(RESUME); });
+    }
   } catch (e) {
     const d = document.createElement("div");
     d.className = "msg error"; d.textContent = e.message;
@@ -2255,6 +2294,11 @@ async function openSettings() {
         <h4>${icon("user")}บัญชี Claude</h4>
         <div class="state ${c.loggedIn ? "ok" : "bad"}">${c.loggedIn ? `เชื่อมแล้ว · ${esc(c.email || "")}${c.plan ? ` · แพ็กเกจ ${esc(c.plan)}` : ""}` : c.found ? "ยังไม่ได้เชื่อม" : "ไม่พบ Claude Code ในเครื่อง"}</div>
         <p class="fine">ใช้เขียนบท ออกแบบฉาก และแชทสั่งแก้ ผ่านแพ็กเกจ Claude ที่จ่ายรายเดือน ไม่ต้องใช้ API key</p>
+        <div class="line"><label style="min-width:70px">รุ่นที่ใช้</label><select id="setModel">${[
+          ["", "ค่าเริ่มต้นของบัญชี (ปกติคือ Opus)"], ["opus", "Opus · เขียนบทดีสุด กินโควตามากสุด"],
+          ["sonnet", "Sonnet · ดีเกือบเท่า ประหยัดโควตากว่ามาก"], ["haiku", "Haiku · เร็วและประหยัดสุด เหมาะกับแก้เล็กๆ"]]
+          .map(([v, n]) => `<option value="${v}"${v === (st.claude_model || "") ? " selected" : ""}>${n}</option>`).join("")}</select><span class="fine" id="modelMsg"></span></div>
+        <p class="fine">โควตา 5 ชั่วโมงใช้ร่วมกับแอป Claude ถ้าชนบ่อย ลองเปลี่ยนเป็น Sonnet มีผลกับงานถัดไป</p>
         ${c.found ? `<div class="line"><button type="button" id="setLogin">${icon("user")}${c.loggedIn ? "เปลี่ยนบัญชี" : "เชื่อมบัญชี"}</button><button type="button" id="setRecheck" class="ghost">ตรวจอีกครั้ง</button></div>
         <p class="fine" id="loginHelp" hidden>หน้าต่างดำจะเปิดพร้อมเบราว์เซอร์ ล็อกอินแล้วคัดลอกรหัสที่ได้ไปวางในหน้าต่างดำ กด Enter แล้วกด "ตรวจอีกครั้ง"</p>` : ""}
       </div>
@@ -2290,6 +2334,10 @@ async function openSettings() {
       const body = Object.fromEntries([...document.querySelectorAll(".chIn")].map(i => [i.dataset.style, i.value.trim()]));
       try { await api("/api/settings/channels", { method: "POST", body }); $("chMsg").textContent = "บันทึกแล้ว"; S.channels = body; }
       catch (e) { $("chMsg").textContent = e.message; }
+    });
+    $("setModel").addEventListener("change", async () => {
+      try { await api("/api/settings/claude-model", { method: "POST", body: { model: $("setModel").value } }); $("modelMsg").textContent = "บันทึกแล้ว"; }
+      catch (e) { $("modelMsg").textContent = e.message; }
     });
     $("setLogin")?.addEventListener("click", async () => { await api("/api/settings/claude-login", { method: "POST" }); $("loginHelp").hidden = false; });
     $("setRecheck")?.addEventListener("click", reload);
