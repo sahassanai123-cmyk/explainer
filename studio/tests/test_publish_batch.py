@@ -15,7 +15,9 @@ STUDIO = Path(__file__).resolve().parents[1]
 ENGINE = STUDIO.parent / "engine"
 sys.path.insert(0, str(STUDIO))
 sys.path.insert(0, str(ENGINE))
+import jobs  # noqa: E402
 import publish  # noqa: E402
+import publishing  # noqa: E402
 import server  # noqa: E402
 
 
@@ -133,21 +135,21 @@ def clips(monkeypatch):
         (p / "studio.json").write_text(json.dumps({"post_draft": {"title": f"ชื่อ {slug}", "description": "d", "tags": ["a"], "fb_caption": "c"}}), encoding="utf-8")
         for size in sizes:
             (p / (f"{slug}-{size}.mp4" if size else f"{slug}.mp4")).write_bytes(b"x")
-            Image.new("RGB", (10, 10)).save(server.cover_path(p, slug, size))
+            Image.new("RGB", (10, 10)).save(publishing.cover_path(p, slug, size))
         made.append(p)
     dims = {"1080x1920": (1080, 1920), "1920x1080": (1920, 1080)}
-    monkeypatch.setattr(server.subprocess, "check_output", lambda cmd, **k: "{} {} 61.0".format(
+    monkeypatch.setattr(publishing.subprocess, "check_output", lambda cmd, **k: "{} {} 61.0".format(
         *next((dims[s] for s in dims if s in cmd[-1]), (1080, 1920))))
-    monkeypatch.setattr(server.publish, "youtube_status", lambda: {"connected": True, "channels": [{"id": "C1", "title": "BEHIND THE PITCH STORY"}], "default": "C1"})
-    monkeypatch.setattr(server.publish, "facebook_status", lambda: {"connected": True, "pages": [{"id": "P1", "name": "Behind The Pitch"}], "default": "P1"})
-    monkeypatch.setattr(server, "save_publish_prefs", lambda style, prefs: None)
+    monkeypatch.setattr(publishing.publish, "youtube_status", lambda: {"connected": True, "channels": [{"id": "C1", "title": "BEHIND THE PITCH STORY"}], "default": "C1"})
+    monkeypatch.setattr(publishing.publish, "facebook_status", lambda: {"connected": True, "pages": [{"id": "P1", "name": "Behind The Pitch"}], "default": "P1"})
+    monkeypatch.setattr(publishing, "save_publish_prefs", lambda style, prefs: None)
     yield made
     for p in made:
         shutil.rmtree(p, ignore_errors=True)
 
 
 def test_batch_info_one_account_check_and_covers_per_file(clips):
-    info = server.publish_batch_info(["_batch-test-a", "_batch-test-b", "_no-such-clip"])
+    info = publishing.publish_batch_info(["_batch-test-a", "_batch-test-b", "_no-such-clip"])
     assert info["youtube"]["connected"] and info["facebook"]["connected"]
     a, b, gone = info["clips"]
     assert a["draft"]["title"] == "ชื่อ _batch-test-a" and a["files"][0]["cover"].startswith("/files/_batch-test-a/_batch-test-a-cover.jpg")
@@ -159,8 +161,8 @@ def test_batch_info_one_account_check_and_covers_per_file(clips):
 
 def test_publish_sends_cover_in_each_files_size(clips, monkeypatch):
     got = {}
-    monkeypatch.setattr(server, "start_process_job", lambda kind, slug, cmd, cwd=None: got.update(kind=kind, spec=cmd[-1]))
-    server.start_publish("_batch-test-b", {"targets": [
+    monkeypatch.setattr(publishing, "start_process_job", lambda kind, slug, cmd, cwd=None: got.update(kind=kind, spec=cmd[-1]))
+    publishing.start_publish("_batch-test-b", {"targets": [
         {"platform": "youtube", "file": "_batch-test-b-1920x1080.mp4", "thumb": True},
         {"platform": "facebook", "file": "_batch-test-b-1080x1920.mp4", "reel": True, "thumb": True}]})
     spec = json.loads(Path(got["spec"]).read_text(encoding="utf-8"))
@@ -181,17 +183,17 @@ def test_posts_run_one_at_a_time_in_order(monkeypatch):
         time.sleep(0.05)
         running.remove(job)
         job.ok, job.done = True, True
-    monkeypatch.setattr(server, "run_process", fake_run)
-    jobs = []
+    monkeypatch.setattr(jobs, "run_process", fake_run)
+    started = []
     for n in range(5):
-        jobs.append(server.start_process_job("publish", f"_line-{n}", [n]))
+        started.append(jobs.start_process_job("publish", f"_line-{n}", [n]))
         time.sleep(0.01)  # let each thread take its place in line
-    stopped = server.start_process_job("publish", "_line-stop", ["stop"])
+    stopped = jobs.start_process_job("publish", "_line-stop", ["stop"])
     time.sleep(0.01)
     assert stopped.view(0)["queued"] and stopped.view(0)["ahead"] >= 1
     stopped.stop()
     deadline = time.time() + 5
-    while not all(j.done for j in jobs + [stopped]) and time.time() < deadline:
+    while not all(j.done for j in started + [stopped]) and time.time() < deadline:
         time.sleep(0.02)
     assert order == [[n] for n in range(5)] and peak[0] == 1
     assert stopped.done and not stopped.ok and ["stop"] not in order
