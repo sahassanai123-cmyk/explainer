@@ -12,9 +12,17 @@ import publish
 
 
 # ---- posting finished videos (engine/publish.py) ------------------------------------------------
-def publish_info(slug):
-    """What the "โพสต์" dialog needs: the exported files, the connected accounts, the defaults for
-    this style, Claude's draft text and earlier posts."""
+def file_cover(project, script, f):
+    """The cover in the video's own size (name-1080x1920.mp4 -> name-cover-1080x1920.jpg), or None."""
+    name = script.get("name") or project.name
+    size = f.stem[len(name) + 1:] if f.stem.startswith(name + "-") else None
+    cover = cover_path(project, name, size)
+    return cover if cover.is_file() else None
+
+
+def post_clip_info(slug):
+    """One clip's part of the "โพสต์" dialog: the exported files (each with the cover that goes
+    with it), the defaults for this style, Claude's draft text and earlier posts."""
     project = project_dir(slug)
     script = read_json(project / "script.json")
     name = script.get("name") or slug
@@ -27,23 +35,46 @@ def publish_info(slug):
             w, h, sec = subprocess.check_output(
                 ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration",
                  "-of", "default=nw=1:nk=1", str(f)], text=True, creationflags=FLAGS).split()[:3]
+            cover = file_cover(project, script, f)
             files.append({"name": f.name, "width": int(w), "height": int(h), "seconds": round(float(sec), 1),
-                          "url": f"/files/{slug}/{f.name}?v={int(f.stat().st_mtime)}"})
+                          "url": f"/files/{slug}/{f.name}?v={int(f.stat().st_mtime)}",
+                          "cover": f"/files/{slug}/{cover.name}?v={int(cover.stat().st_mtime)}" if cover else None})
         except Exception:
             continue
+    st = read_json(project / "studio.json", {})
+    prefs = (load_profile().get("publish") or {}).get(style, {})
+    own = "channel_name" if style == "explainer" else "channel_handle"
+    channel = script[own] if own in script else channel_defaults().get(style)
+    return {"slug": slug, "style": style, "channel": channel or "", "files": files,
+            "prefs": prefs, "draft": st.get("post_draft"), "posts": st.get("posts", [])[-10:],
+            "covers": covers(slug), "cover_t": st.get("cover_t")}
+
+
+def post_accounts():
+    """The connected YouTube channels and Facebook Pages (an account that fails says why)."""
     def safe(fn):
         try:
             return fn()
         except Exception as e:
             return {"connected": False, "error": str(e)}
-    st = read_json(project / "studio.json", {})
-    prefs = (load_profile().get("publish") or {}).get(style, {})
-    own = "channel_name" if style == "explainer" else "channel_handle"
-    channel = script[own] if own in script else channel_defaults().get(style)
-    return {"style": style, "channel": channel or "", "files": files,
-            "youtube": safe(publish.youtube_status), "facebook": safe(publish.facebook_status),
-            "prefs": prefs, "draft": st.get("post_draft"), "posts": st.get("posts", [])[-10:],
-            "covers": covers(slug), "cover_t": st.get("cover_t")}
+    return {"youtube": safe(publish.youtube_status), "facebook": safe(publish.facebook_status)}
+
+
+def publish_info(slug):
+    """What the "โพสต์" dialog needs: the clip's part and the connected accounts."""
+    return {**post_clip_info(slug), **post_accounts()}
+
+
+def publish_batch_info(slugs):
+    """The start page's batch post dialog: the accounts once, then each picked clip's part (a
+    clip that is gone carries an error instead)."""
+    clips = []
+    for slug in slugs:
+        try:
+            clips.append(post_clip_info(slug))
+        except LookupError:
+            clips.append({"slug": slug, "error": "ไม่พบโปรเจกต์"})
+    return {**post_accounts(), "clips": clips}
 
 
 def save_publish_prefs(style, prefs):
@@ -63,12 +94,9 @@ def start_publish(slug, data):
         if not f.is_file():
             raise RuntimeError(f"ไม่พบไฟล์ {t['file']}")
         t = {**t, "file": str(f)}
-        if t.pop("thumb", False):
-            # the cover in the video's own size (name-1080x1920.mp4 -> name-cover-1080x1920.jpg)
-            name = script.get("name") or slug
-            size = f.stem[len(name) + 1:] if f.stem.startswith(name + "-") else None
-            cover = cover_path(project, name, size)
-            if cover.is_file():
+        if t.pop("thumb", False):  # YouTube thumbnail or Facebook cover, in the video's own size
+            cover = file_cover(project, script, f)
+            if cover:
                 t["thumb"] = str(cover)
         targets.append(t)
     if not targets:

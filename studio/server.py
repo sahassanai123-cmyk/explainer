@@ -35,7 +35,7 @@ from core import (
     VIEW_FMT, view_size, WEB, write_json,
 )
 from history import content_hash, restore, snapshots, undo
-from jobs import busy, EXPORTS, JOBS, start_process_job
+from jobs import busy, JOBS, QUEUES, start_process_job
 from projects import (
     list_projects, make_cover, make_thumbs, PREPARED, preview_sfx, project_state, real_voice_current, refresh,
 )
@@ -43,7 +43,7 @@ from editing import (
     add_media, candidates, replace_text, save_lines, scene_op, set_parts, set_tweaks, swap_media,
 )
 from readings import add_glossary, fix_reading, SPEAK, speak, swap_words
-from publishing import publish_info, save_channels, start_publish
+from publishing import publish_batch_info, publish_info, save_channels, start_publish
 from settings import (
     claude_exe, claude_login, claude_status, save_claude_model, save_eleven_key, save_gemini_key,
     settings_state,
@@ -121,7 +121,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, settings_state())
             if url.path == "/api/queue":
                 return self.send(200, [j.view(max(0, len(j.log) - 1)) for j in sorted(JOBS.values(), key=lambda j: j.started)
-                                       if j.kind in EXPORTS and (not j.done or time.time() - j.started < 3600)])
+                                       if j.kind in QUEUES and (not j.done or time.time() - j.started < 3600)])
+            if url.path == "/api/publish/batch-info":
+                return self.send(200, publish_batch_info(q.get("slug", [])))
             if parts[:2] == ["api", "jobs"]:
                 job = JOBS.get(parts[2])
                 return self.send(200, job.view(int(q.get("since", ["0"])[0])) if job else {"error": "no job"})

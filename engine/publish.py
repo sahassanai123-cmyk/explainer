@@ -10,6 +10,8 @@
     python publish.py facebook-status               the connected Pages
     python publish.py facebook-default <page_id>    the Page to post to by default
     python publish.py facebook <video.mp4> [--page id] [--reel] [--title "..."] [--desc "..."] [--publish-at ISO]
+                      [--thumb cover.jpg]
+    python publish.py facebook-cover <video_id> <cover.jpg> [--page id]   set the cover of a video already posted
 
 Keys never live in the skill folder: everything is kept in %USERPROFILE%\\.explainer\\
   youtube_client.json   the OAuth "Desktop app" client the user downloaded from Google Cloud
@@ -370,13 +372,13 @@ def facebook_default(page_id):
     return facebook_status()
 
 
-def _multipart(fields, file_field, path, chunk=None):
+def _multipart(fields, file_field, path, chunk=None, ctype="video/mp4"):
     boundary = "----explainer" + secrets.token_hex(12)
     out = []
     for k, v in fields.items():
         out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode("utf-8"))
     out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; filename="{Path(path).name}"\r\n'
-               f"Content-Type: video/mp4\r\n\r\n".encode("utf-8"))
+               f"Content-Type: {ctype}\r\n\r\n".encode("utf-8"))
     out.append(Path(path).read_bytes() if chunk is None else chunk)
     out.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
     return b"".join(out), f"multipart/form-data; boundary={boundary}"
@@ -402,19 +404,68 @@ def _unix(publish_at):
     return int(datetime.fromisoformat(publish_at).timestamp())
 
 
-def facebook_upload(video, title="", desc="", page_id=None, reel=False, publish_at=None, progress=None):
-    """A Page video (any shape) or a Reel (9:16, 3 s or more: the docs say 90 s at most,
-    but a 125 s Reel went through on 2026-12-04). publish_at (ISO time, 10 min to 30 days
-    ahead for videos) schedules it instead of posting now."""
-    video = Path(video)
-    if not video.is_file():
-        raise PublishError(f"ไม่พบไฟล์ {video}")
+def _fb_page(page_id=None):
+    """(page id, its saved entry with "token"): the one asked for, else the default."""
     data = _fb_pages()
     page_id = page_id or data.get("default")
     page = next((p for p in data["pages"] if p["id"] == page_id), None)
     if not page:
         raise PublishError("ไม่พบเพจที่เลือก")
+    return page_id, page
+
+
+FB_THUMB_MAX = 10 * 1024 * 1024  # the thumbnails edge takes images up to 10 MB
+
+
+def facebook_cover(video_id, image, token=None, page_id=None, waits=(10, 20, 30)):
+    """Make image the cover of a Page video or Reel: POST {video-id}/thumbnails with the image as
+    "source" and is_preferred=true (Meta's Reels guide points here for a custom cover; the
+    upload calls themselves take no cover). Right after an upload the video may still be
+    processing, so a refused call is tried again after each of waits (seconds), except when
+    the token lacks the permission: that will not change by waiting."""
+    image = Path(image)
+    if not image.is_file():
+        raise PublishError(f"ไม่พบไฟล์ปก {image}")
+    if image.stat().st_size > FB_THUMB_MAX:
+        raise PublishError("ไฟล์ปกใหญ่เกิน 10 MB")
+    if token is None:
+        token = _fb_page(page_id)[1]["token"]
+    ctype = mimetypes.guess_type(str(image))[0] or "image/jpeg"
+    for attempt in range(len(waits) + 1):
+        body, form = _multipart({"is_preferred": "true", "access_token": token}, "source", image,
+                                image.read_bytes(), ctype=ctype)
+        try:
+            _graph(f"{video_id}/thumbnails", method="POST", data=body, headers={"Content-Type": form})
+            return True
+        except (PublishError, urllib.error.URLError, OSError) as e:
+            denied = isinstance(e, PublishError) and (e.code == 403 or "(#200)" in str(e) or "ermission" in str(e))
+            if denied or attempt == len(waits):
+                raise
+            time.sleep(waits[attempt])
+
+
+def facebook_upload(video, title="", desc="", page_id=None, reel=False, publish_at=None, progress=None, thumb=None):
+    """A Page video (any shape) or a Reel (9:16, 3 s or more: the docs say 90 s at most,
+    but a 125 s Reel went through on 2026-12-04). publish_at (ISO time, 10 min to 30 days
+    ahead for videos) schedules it instead of posting now. thumb (an image) becomes its
+    cover once the upload is done; a refused cover is reported, the post still stands."""
+    video = Path(video)
+    if not video.is_file():
+        raise PublishError(f"ไม่พบไฟล์ {video}")
+    page_id, page = _fb_page(page_id)
     token = page["token"]
+    out = _facebook_post(video, title, desc, page_id, page, token, reel, publish_at, progress)
+    if thumb and Path(thumb).is_file():
+        try:
+            facebook_cover(out["id"], thumb, token)
+            out["thumbnail"] = True
+        except (PublishError, urllib.error.URLError, OSError) as e:
+            out["thumbnail_error"] = str(e)
+    return out
+
+
+def _facebook_post(video, title, desc, page_id, page, token, reel, publish_at, progress):
+    """Upload and publish (or schedule) the video; the cover is facebook_upload's job."""
     if reel:
         start = _retry(lambda: _graph(f"{page_id}/video_reels", {"upload_phase": "start", "access_token": token},
                                       method="POST", data=b""))
@@ -487,7 +538,7 @@ def facebook_upload(video, title="", desc="", page_id=None, reel=False, publish_
 
 def batch(spec_path):
     """spec: {"project": dir, "title", "desc", "tags": [...], "publish_at": ISO|null,
-    "targets": [{"platform": "youtube", "file", "privacy", "channel", "thumb"} | {"platform": "facebook", "file", "page", "reel"}]}.
+    "targets": [{"platform": "youtube", "file", "privacy", "channel", "thumb"} | {"platform": "facebook", "file", "page", "reel", "thumb"}]}.
     Posts each target in turn, prints "RESULT <json>" per target, and records every result in the
     project's studio.json "posts". One failure does not stop the others."""
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
@@ -509,7 +560,8 @@ def batch(spec_path):
                                    progress=progress, channel=t.get("channel"))
             else:
                 r = facebook_upload(t["file"], spec.get("fb_title", spec.get("title", "")), spec.get("fb_desc") or spec.get("desc", ""),
-                                    t.get("page"), bool(t.get("reel")), spec.get("publish_at"), progress=progress)
+                                    t.get("page"), bool(t.get("reel")), spec.get("publish_at"), progress=progress,
+                                    thumb=t.get("thumb"))
         except Exception as e:  # report and carry on with the next target
             r = {"platform": t["platform"], "error": str(e)}
         r["file"] = Path(t["file"]).name
@@ -578,7 +630,9 @@ def main(argv=None):
         elif cmd == "facebook-default":
             out = facebook_default(rest[0])
         elif cmd == "facebook":
-            out = facebook_upload(rest[0], title, desc, page, reel, publish_at)
+            out = facebook_upload(rest[0], title, desc, page, reel, publish_at, thumb=thumb)
+        elif cmd == "facebook-cover":
+            out = {"id": rest[0], "thumbnail": facebook_cover(rest[0], rest[1], page_id=page)}
         else:
             raise PublishError(f"unknown command {cmd}")
     except (PublishError, IndexError) as e:

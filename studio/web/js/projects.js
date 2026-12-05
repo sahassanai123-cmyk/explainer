@@ -80,8 +80,12 @@ function drawProjects() {
       ...(p.posted || []).map(x => `<i class="bdg ${x === "youtube" ? "yt" : "fb"}">${icon("check")}${x === "youtube" ? "YouTube" : "Facebook"}</i>`),
       ...(p.mp4 && !(p.posted || []).length ? [`<i class="bdg none">ยังไม่โพสต์</i>`] : []),
     ].join("");
-    html += `<div class="pCard" role="button" tabindex="0" data-slug="${esc(p.slug)}" title="เปิด ${esc(p.slug)}">
-      <div class="pThumb" ${p.thumb ? `style="background-image:url('${esc(p.thumb)}')"` : ""}>${p.thumb ? "" : icon("film")}</div>
+    // picking clips to post together (batch.js): only exported clips can be picked; the
+    // number is the order they will be posted in
+    const n = S.batch ? S.batch.indexOf(p.slug) + 1 : 0;
+    const pickCls = !S.batch ? "" : !p.mp4 ? " unpickable" : n ? " pickable picked" : " pickable";
+    html += `<div class="pCard${pickCls}" role="button" tabindex="0" data-slug="${esc(p.slug)}" title="${S.batch ? (p.mp4 ? "เลือก/ไม่เลือก" : "ยังไม่ส่งออก โพสต์ไม่ได้") : "เปิด"} ${esc(p.slug)}">
+      <div class="pThumb" ${p.thumb ? `style="background-image:url('${esc(p.thumb)}')"` : ""}>${p.thumb ? "" : icon("film")}${S.batch && p.mp4 ? `<i class="pPick">${n || ""}</i>` : ""}</div>
       <div class="pInfo">
         <div class="pTop"><span class="sTag ${esc(p.style)}">${STYLE_NAME[p.style] || esc(p.style)}</span><span class="pCh">${esc(p.channel || "")}</span><span class="pWhen">${when(p.modified)}</span></div>
         <b class="pTitle"${p.topic && p.title ? ` title="ชื่อโพสต์: ${esc(p.title)}"` : ""}>${esc(p.topic || p.title || p.hook || p.slug)}</b>
@@ -94,12 +98,13 @@ function drawProjects() {
   $("projectGrid").innerHTML = html || `<p class="muted">${q || S.projFilter ? "ไม่พบคลิปที่ตรงกัน" : "ยังไม่มีคลิป เริ่มจากสร้างคลิปใหม่ทางซ้าย"}</p>`;
   for (const c of $("projectGrid").querySelectorAll(".pCard")) {
     c.onclick = e => {
+      if (S.batch) return batchToggle(c.dataset.slug);
       if (e.target.closest("button[data-r]")) return renameClip(c.dataset.slug);
       const b = e.target.closest("button[data-q]");
       if (b) return enqueue(c.dataset.slug, b.dataset.q);
       openProject(c.dataset.slug);
     };
-    c.onkeydown = e => { if (e.key === "Enter") openProject(c.dataset.slug); };
+    c.onkeydown = e => { if (e.key === "Enter") S.batch ? batchToggle(c.dataset.slug) : openProject(c.dataset.slug); };
   }
 }
 

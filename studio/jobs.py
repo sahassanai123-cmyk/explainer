@@ -36,8 +36,9 @@ class Job:
         self.log.append({"kind": kind, "text": text})
 
     def view(self, since):
+        line = QUEUES.get(self.kind)
         return {"id": self.id, "kind": self.kind, "slug": self.slug, "queued": self.queued,
-                "ahead": sum(1 for j in JOBS.values() if j.kind in EXPORTS and not j.done and j.started < self.started)
+                "ahead": sum(1 for j in JOBS.values() if QUEUES.get(j.kind) is line and not j.done and j.started < self.started)
                 if self.queued else 0,
                 "done": self.done, "ok": self.ok,
                 "result": self.result, "log": self.log[since:], "next": len(self.log)}
@@ -47,28 +48,56 @@ def busy(slug, kind):
     return next((j for j in JOBS.values() if j.slug == slug and j.kind == kind and not j.done), None)
 
 
-EXPORT_LOCK = threading.Lock()
+class Line:
+    """Jobs of one kind run one at a time, in the order they were started (a plain Lock wakes
+    any waiter). A job stopped while waiting leaves the line at once."""
+    def __init__(self):
+        self.cv, self.jobs = threading.Condition(), []
+
+    def enter(self, job):
+        with self.cv:
+            self.jobs.append(job)
+            while self.jobs[0] is not job:
+                if job.stopped:
+                    self.jobs.remove(job)
+                    self.cv.notify_all()
+                    return False
+                self.cv.wait(0.5)
+            return not job.stopped
+
+    def leave(self, job):
+        with self.cv:
+            if job in self.jobs:
+                self.jobs.remove(job)
+            self.cv.notify_all()
+
+
 EXPORTS = ("render", "draft")
+EXPORT_LINE, PUBLISH_LINE = Line(), Line()
+# exports share one line (one render at a time); posts have their own, so a batch of posts
+# from the start page goes out one clip after another
+QUEUES = {**{k: EXPORT_LINE for k in EXPORTS}, "publish": PUBLISH_LINE}
 
 
 def start_process_job(kind, slug, cmd, cwd=ENGINE):
     job = Job(kind, slug)
+    line = QUEUES.get(kind)
 
     def work():
-        if kind in EXPORTS:
+        if line:
             job.queued = True
-            EXPORT_LOCK.acquire()
+            ok = line.enter(job)
             job.queued = False
-            if job.stopped:
-                EXPORT_LOCK.release()
+            if not ok:
+                line.leave(job)
                 job.add("error", "ยกเลิกแล้ว")
                 job.ok, job.done = False, True
                 return
         try:
             run_process(job, cmd, cwd)
         finally:
-            if kind in EXPORTS:
-                EXPORT_LOCK.release()
+            if line:
+                line.leave(job)
 
     threading.Thread(target=work, daemon=True).start()
     return job

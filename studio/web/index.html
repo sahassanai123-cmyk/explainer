@@ -91,7 +91,7 @@
     <button id="renderBtn" class="primary"><svg class="ic"><use href="#i-export"/></svg>ส่งออก MP4</button>
     <a id="mp4Link" class="ghost btnLink" target="_blank" hidden><svg class="ic"><use href="#i-film"/></svg><span>ดูวิดีโอ</span></a><a id="mp4Link2" class="ghost btnLink" target="_blank" hidden><svg class="ic"><use href="#i-film"/></svg><span>ดูวิดีโอ</span></a><button id="postBtn" hidden title="โพสต์ขึ้น YouTube / Facebook"><svg class="ic"><use href="#i-export"/></svg>โพสต์</button><input id="mediaFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" hidden>
   </div>
-  <button id="queueBtn" class="icon" title="คิวส่งออก"><svg class="ic"><use href="#i-queue"/></svg><span id="queueCount" class="badge warn" hidden></span></button>
+  <button id="queueBtn" class="icon" title="คิวส่งออกและโพสต์"><svg class="ic"><use href="#i-queue"/></svg><span id="queueCount" class="badge warn" hidden></span></button>
   <button id="settingsBtn" class="icon" title="ตั้งค่าบัญชีและคีย์"><svg class="ic"><use href="#i-gear"/></svg></button>
 </header>
 
@@ -114,7 +114,12 @@
       <div id="createLog" hidden></div>
     </div>
     <div class="openClip">
-      <div class="openHead"><h2>คลิปล่าสุด</h2><input id="projSearch" placeholder="ค้นหาชื่อคลิป" autocomplete="off"></div>
+      <div class="openHead"><h2>คลิปล่าสุด</h2>
+        <button id="batchPick" type="button" class="ghost" title="เลือกคลิปที่ส่งออกแล้วหลายคลิป แล้วโพสต์ทีเดียว"><svg class="ic"><use href="#i-export"/></svg>โพสต์หลายคลิป</button>
+        <input id="projSearch" placeholder="ค้นหาชื่อคลิป" autocomplete="off"></div>
+      <div id="batchBar" hidden><span id="batchN"></span>
+        <button id="batchCancel" type="button" class="ghost">ยกเลิก</button>
+        <button id="batchGo" type="button" class="primary" disabled><svg class="ic"><use href="#i-export"/></svg>โพสต์ที่เลือก</button></div>
       <div id="projFilter" class="nChips"></div>
       <div id="projectGrid"></div>
     </div>
@@ -260,5 +265,6 @@
 <script src="/web/js/history.js"></script>
 <script src="/web/js/media.js"></script>
 <script src="/web/app.js"></script>
+<script src="/web/batch.js"></script>
 </body>
 </html>

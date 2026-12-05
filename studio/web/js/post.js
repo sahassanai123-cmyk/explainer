@@ -11,31 +11,57 @@ function thaiWhen(at) {
   const D = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
   return `วัน${D[w.getDay()]}ที่ ${w.getDate()} ${M[w.getMonth()]} ${w.getFullYear() + 543} เวลา ${p(w.getHours())}:${p(w.getMinutes())} น.`;
 }
+// Reels: vertical and at least 3 s. The API docs still say 90 s at most, but a 125 s Reel went
+// through on 2026-12-04, so longer clips are allowed.
+const isVert = f => f.height > f.width;
+const reelOk = f => !!f && isVert(f) && f.seconds >= 3;
+// Where a clip goes unless the user picks otherwise (the post dialog and the start page's batch
+// post share this). Facebook: the page whose name is the clip's channel ("@BehindThePitch" is the
+// page "Behind The Pitch"), else the one this style posted to last time, else the default.
+// YouTube: the channel picked the same way, by a name match ("@BEHIND THE PITCH" is in "BEHIND
+// THE PITCH STORY"). Files: vertical for Facebook, horizontal (when there is one) for YouTube.
+function postPicks(clip, yt, fb) {
+  const pr = clip.prefs || {}, files = clip.files || [];
+  const pick = want => (files.find(f => (want === "v") === isVert(f)) || files[0])?.name;
+  const norm = t => String(t || "").toLowerCase().replace(/[^a-z0-9฀-๿]/g, "");
+  const pages = fb.connected ? fb.pages : [];
+  const byChannel = pages.find(p => clip.channel && norm(p.name) === norm(clip.channel))?.id;
+  const page = byChannel || (pages.some(p => p.id === pr.page) ? pr.page : fb.default);
+  const ytChans = (yt.channels || (yt.channel_id ? [{ id: yt.channel_id, title: yt.channel }] : [])).filter(c => !c.error);
+  const ytByName = ytChans.find(c => clip.channel && norm(c.title).startsWith(norm(clip.channel)))?.id;
+  const ytChan = ytByName || (ytChans.some(c => c.id === pr.yt_channel) ? pr.yt_channel : (ytChans.find(c => c.id === yt.default) || ytChans[0])?.id);
+  return { pages, page, ytChans, ytChan, fbFile: pick("v"), ytFile: pick(files.some(f => !isVert(f)) ? "h" : "v") };
+}
+// A running post job as one status line: waiting its turn (posts go out one at a time), or
+// publish.py's last progress line ("YouTube: อัปโหลด 40%")
+function postJobLine(job) {
+  if (job.queued) return `รอคิวโพสต์${job.ahead ? ` (${job.ahead} งานก่อน)` : ""}`;
+  const last = job.log.length ? job.log[job.log.length - 1].text : "";
+  return last.startsWith("RESULT") || !last ? "กำลังโพสต์…" : `กำลังโพสต์… ${last}`;
+}
+// publish.py prints "RESULT {json}" per target
+const postJobResults = job => job.log.map(l => l.text).filter(t => t.startsWith("RESULT ")).map(t => JSON.parse(t.slice(7)));
+// One posted target as a line of the result dialog (single post and batch post).
+function postResultHtml(r) {
+  if (r.error) return `<p>✗ ${esc(r.platform)}: ${esc(r.error)}</p>`;
+  const yt = r.platform === "youtube";
+  // YouTube takes a custom thumbnail only from a phone-verified channel; Facebook's cover call
+  // needs the Page token to carry pages_manage_engagement
+  const hint = !/verif|permission|#200|403/i.test(r.thumbnail_error || "") ? ""
+    : yt ? " (ช่องต้องยืนยันเบอร์โทรที่ youtube.com/verify)" : " (โทเค็นเพจต้องมีสิทธิ์ pages_manage_engagement: สร้างโทเค็นใหม่แล้วเชื่อม Facebook อีกครั้ง)";
+  return `<p>✓ ${esc(yt ? "YouTube" : "Facebook " + (r.kind === "reel" ? "Reels" : "วิดีโอ"))}${r.page || r.channel ? " · " + esc(r.page || r.channel) : ""}${r.publish_at ? " · ตั้งเวลาแล้ว" : ""}${r.privacy ? " · " + esc(r.privacy) : ""}${r.thumbnail ? " · ใส่ปกแล้ว" : ""} <a href="${esc(r.url)}" target="_blank">เปิด</a></p>`
+    + (r.thumbnail_error ? `<p class="fine warnTxt">ใส่ปกไม่สำเร็จ: ${esc(r.thumbnail_error)}${hint}</p>` : "");
+}
 async function postDialog() {
   pause();
   let info;
   try { info = await api(`/api/p/${S.slug}/publish`); } catch (e) { return status(e.message, true); }
   if (!info.files.length) return status("ส่งออก MP4 ก่อน แล้วค่อยโพสต์", true);
   const yt = info.youtube, fb = info.facebook, pr = info.prefs || {}, d = info.draft || {};
-  const vert = f => f.height > f.width;
-  const pick = want => (info.files.find(f => (want === "v") === vert(f)) || info.files[0]).name;
+  const vert = isVert;
   const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
   const fileOpts = sel => info.files.map(f => `<option value="${esc(f.name)}" ${f.name === sel ? "selected" : ""}>${vert(f) ? "แนวตั้ง" : "แนวนอน"} · ${mmss(f.seconds)} นาที — ${esc(f.name)}</option>`).join("");
-  // Reels: vertical and at least 3 s. The API docs still say 90 s at most, but a 125 s Reel went
-  // through on 2026-12-04, so longer clips are allowed.
-  const reelOk = f => vert(f) && f.seconds >= 3;
-  const fbFile = pick("v"), ytFile = pick(info.files.some(f => !vert(f)) ? "h" : "v");
-  const pages = fb.connected ? fb.pages : [];
-  // the page for this video: the one whose name is the video's channel ("@BehindThePitch" is the
-  // page "Behind The Pitch"), else the one this style posted to last time, else the first
-  const norm = t => String(t || "").toLowerCase().replace(/[^a-z0-9฀-๿]/g, "");
-  const byChannel = pages.find(p => info.channel && norm(p.name) === norm(info.channel))?.id;
-  const page = byChannel || (pages.some(p => p.id === pr.page) ? pr.page : fb.default);
-  // the YouTube channel, picked the same way: a name match ("@BEHIND THE PITCH" is in
-  // "BEHIND THE PITCH STORY"), else this style's last choice, else the default
-  const ytChans = (yt.channels || (yt.channel_id ? [{ id: yt.channel_id, title: yt.channel }] : [])).filter(c => !c.error);
-  const ytByName = ytChans.find(c => info.channel && norm(c.title).startsWith(norm(info.channel)))?.id;
-  const ytChan = ytByName || (ytChans.some(c => c.id === pr.yt_channel) ? pr.yt_channel : (ytChans.find(c => c.id === yt.default) || ytChans[0])?.id);
+  const { pages, page, ytChans, ytChan, fbFile, ytFile } = postPicks(info, yt, fb);
   const ytName = id => ytChans.find(c => c.id === id)?.title || "";
   const ytDead = (yt.channels || []).filter(c => c.error);
   // a row of radio buttons drawn as one segmented control
@@ -82,6 +108,7 @@ async function postDialog() {
           ${field("ไฟล์", `<select id="pFbFile">${fileOpts(fbFile)}</select>`)}
           ${field("ลงเป็น", seg("pFbKind", [["reel", "Reels"], ["video", "วิดีโอ"]], "reel"))}
           <p class="fine" id="pFbNote"></p>
+          ${field("ปก", `<div class="pCover" id="pFbCover"></div>`)}
         </div>
       </section>
     </div>
@@ -125,7 +152,7 @@ async function postDialog() {
     const w = whenDate();
     form = {
       yt: q("pYt").checked, fb: q("pFb").checked, ytFile: q("pYtFile").value, priv: radio("pYtPriv"),
-      ytChan: yt.connected ? q("pYtChan").value : null, thumb: !!q("pThumb")?.checked,
+      ytChan: yt.connected ? q("pYtChan").value : null, thumb: !!q("pThumb")?.checked, fbThumb: !!q("pFbThumb")?.checked,
       page: fb.connected ? q("pFbPage").value : null, fbFile: q("pFbFile").value, kind: radio("pFbKind"),
       title: q("pTitle").value.trim(), desc: q("pDesc").value, tags: q("pTags").value.split(",").map(s => s.trim()).filter(Boolean),
       cap: q("pCap").value, later: radio("pWhen") === "later",
@@ -160,22 +187,28 @@ async function postDialog() {
     btn.innerHTML = icon(later ? "clock" : "export") + (later ? "ตั้งเวลาโพสต์" : "โพสต์ทันที");
   };
   // the cover: a still of the name card (or a frame the user picks), sent as the YouTube thumbnail
+  // and as the Facebook cover, each in the size of the file that card posts. Both cards can
+  // remake it, so a Facebook-only post does not need the YouTube card switched on.
   let covers = info.covers || [], coverBusy = false, coverErr = "";
   const playT = currentTime();
   const drawCover = () => {
-    const f = fileOf(q("pYtFile").value), size = MULTI(info.style) ? `${f.width}x${f.height}` : "";
-    const c = covers.find(c => c.size === size);
-    const keep = q("pThumb") ? q("pThumb").checked : true;
-    q("pCover").innerHTML = `<div class="pCoverImg ${f.height > f.width ? "v" : "h"}">${coverBusy ? `<span class="spinner"></span>`
-        : c ? `<a href="${esc(c.url)}" target="_blank" title="เปิดดูขนาดเต็ม"><img src="${esc(c.url)}" alt=""></a>` : `<span class="fine">ยังไม่มีปก</span>`}</div>
-      <div class="pCoverSide">
-        <label class="pCheck"><input type="checkbox" id="pThumb" ${keep ? "checked" : ""} ${c ? "" : "disabled"}> แนบเป็นปก YouTube</label>
-        <button type="button" class="ghost pSm" id="pCoverAuto" ${coverBusy ? "disabled" : ""}>${icon("sparkle")}ใช้ฉากชื่อเป็นปก</button>
-        <button type="button" class="ghost pSm" id="pCoverHere" ${coverBusy ? "disabled" : ""} title="เฟรมที่หัวอ่านอยู่ตอนเปิดหน้าต่างนี้">${icon("target")}ใช้เฟรมตรงหัวอ่าน (${playT.toFixed(1)} วิ)</button>
-        ${coverErr ? `<p class="fine warnTxt">${esc(coverErr)}</p>` : `<p class="fine">ช่องต้องยืนยันเบอร์โทรก่อน YouTube ถึงรับปกเอง</p>`}
-      </div>`;
-    q("pCoverAuto").onclick = () => makeCover("auto");
-    q("pCoverHere").onclick = () => makeCover(playT);
+    for (const [box, sel, id, who, note] of [
+      ["pCover", "pYtFile", "pThumb", "YouTube", "ช่องต้องยืนยันเบอร์โทรก่อน YouTube ถึงรับปกเอง"],
+      ["pFbCover", "pFbFile", "pFbThumb", "Facebook", "ใส่ให้หลังอัปโหลดเสร็จ ภาพเดียวกับปก YouTube ในขนาดของไฟล์นี้"]]) {
+      const f = fileOf(q(sel).value), size = MULTI(info.style) ? `${f.width}x${f.height}` : "";
+      const c = covers.find(c => c.size === size);
+      const keep = q(id) ? q(id).checked : true;
+      q(box).innerHTML = `<div class="pCoverImg ${f.height > f.width ? "v" : "h"}">${coverBusy ? `<span class="spinner"></span>`
+          : c ? `<a href="${esc(c.url)}" target="_blank" title="เปิดดูขนาดเต็ม"><img src="${esc(c.url)}" alt=""></a>` : `<span class="fine">ยังไม่มีปก</span>`}</div>
+        <div class="pCoverSide">
+          <label class="pCheck"><input type="checkbox" id="${id}" ${keep ? "checked" : ""} ${c ? "" : "disabled"}> แนบเป็นปก ${who}</label>
+          <button type="button" class="ghost pSm" id="${box}Auto" ${coverBusy ? "disabled" : ""}>${icon("sparkle")}ใช้ฉากชื่อเป็นปก</button>
+          <button type="button" class="ghost pSm" id="${box}Here" ${coverBusy ? "disabled" : ""} title="เฟรมที่หัวอ่านอยู่ตอนเปิดหน้าต่างนี้">${icon("target")}ใช้เฟรมตรงหัวอ่าน (${playT.toFixed(1)} วิ)</button>
+          ${coverErr ? `<p class="fine warnTxt">${esc(coverErr)}</p>` : `<p class="fine">${note}</p>`}
+        </div>`;
+      q(box + "Auto").onclick = () => makeCover("auto");
+      q(box + "Here").onclick = () => makeCover(playT);
+    }
   };
   const makeCover = async t => {
     coverBusy = true; coverErr = ""; drawCover();
@@ -185,6 +218,7 @@ async function postDialog() {
     if ($("dialog").open && q("pCover")) drawCover();
   };
   q("pYtFile").addEventListener("change", drawCover);
+  q("pFbFile").addEventListener("change", drawCover);
   drawCover();
   if (!covers.length) makeCover();  // first time: make it from the name card
 
@@ -223,7 +257,7 @@ async function postDialog() {
   if (!ok || !form) return;
   const targets = [];
   if (form.yt) targets.push({ platform: "youtube", file: form.ytFile, privacy: form.priv, channel: form.ytChan, thumb: form.thumb });
-  if (form.fb) targets.push({ platform: "facebook", file: form.fbFile, page: form.page, reel: form.kind === "reel" });
+  if (form.fb) targets.push({ platform: "facebook", file: form.fbFile, page: form.page, reel: form.kind === "reel", thumb: form.fbThumb });
   if (!targets.length) return status("ยังไม่ได้เลือก YouTube หรือ Facebook", true);
   if (form.yt && !form.title) return status("ใส่ชื่อคลิปก่อน", true);
   let publishAt = null;
@@ -247,16 +281,11 @@ async function postDialog() {
     while (!job.done) {
       await new Promise(r => setTimeout(r, 1000));
       job = await api(`/api/jobs/${job.id}?since=0`);
-      const last = job.log.length ? job.log[job.log.length - 1].text : "";
-      status(last.startsWith("RESULT") ? "กำลังโพสต์…" : `กำลังโพสต์… ${last}`);
+      status(postJobLine(job));
     }
     $("statusStop").hidden = true;
-    const res = job.log.map(l => l.text).filter(t => t.startsWith("RESULT ")).map(t => JSON.parse(t.slice(7)));
     await ask({ title: job.ok ? "โพสต์แล้ว" : "โพสต์ไม่ครบ", icon: job.ok ? "check" : "alert",
-      body: res.map(r => r.error ? `<p>✗ ${esc(r.platform)}: ${esc(r.error)}</p>`
-        : `<p>✓ ${esc(r.platform === "youtube" ? "YouTube" : "Facebook " + (r.kind === "reel" ? "Reels" : "วิดีโอ"))}${r.page || r.channel ? " · " + esc(r.page || r.channel) : ""}${r.publish_at ? " · ตั้งเวลาแล้ว" : ""}${r.privacy ? " · " + esc(r.privacy) : ""}${r.thumbnail ? " · ใส่ปกแล้ว" : ""} <a href="${esc(r.url)}" target="_blank">เปิด</a></p>`
-        + (r.thumbnail_error ? `<p class="fine warnTxt">ใส่ปกไม่สำเร็จ: ${esc(r.thumbnail_error)}${/verif|permission|403/i.test(r.thumbnail_error) ? " (ช่องต้องยืนยันเบอร์โทรที่ youtube.com/verify)" : ""}</p>` : "")).join("")
-        || `<p>${esc(job.log.slice(-3).map(l => l.text).join(" "))}</p>`,
+      body: postJobResults(job).map(postResultHtml).join("") || `<p>${esc(job.log.slice(-3).map(l => l.text).join(" "))}</p>`,
       actions: [{ label: "ปิด", primary: true }] });
     status(job.ok ? "โพสต์เสร็จแล้ว" : "โพสต์ไม่ครบ ดูรายละเอียดในหน้าต่าง", !job.ok);
   } catch (e) { $("statusStop").hidden = true; status(e.message, true); }
