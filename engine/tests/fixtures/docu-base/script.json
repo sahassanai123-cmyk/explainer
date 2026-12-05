@@ -1,6 +1,7 @@
 {
  "name": "docu-base",
  "style": "documentary",
+ "look": "classic",
  "channel_handle": "@BehindThePitch",
  "formats": [
   {

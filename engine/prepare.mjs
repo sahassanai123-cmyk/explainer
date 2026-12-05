@@ -25,6 +25,22 @@ export function tweaksFor(scene, width, height, docu) {
   return (docu ? scene[`tweaks@${width}x${height}`] : scene.tweaks) || {};
 }
 
+// The name to credit for a media file (its media/sources.json entry): the credit media.py
+// recorded (a YouTube channel, a photo's author), else the site it came from.
+export function creditOf(src) {
+  if (!src) return null;
+  if (src.credit) return src.credit;
+  if (src.source && !src.url) return null;  // a cut-out of another file: credited through that one
+  const u = src.page || src.url;
+  if (!u) return null;
+  try {
+    const host = new URL(u).hostname.replace(/^www\.|^m\./, "");
+    const known = { "youtube.com": "YouTube", "youtu.be": "YouTube", "commons.wikimedia.org": "Wikimedia Commons",
+      "upload.wikimedia.org": "Wikimedia Commons" };
+    return known[host] || host;
+  } catch { return null; }
+}
+
 // urlFor maps a file inside the project to the URL the page loads it from.
 // opts.format ({ width, height }) picks one of a documentary's sizes.
 export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).href, opts = {}) {
@@ -58,8 +74,14 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
   // documentary and editorial: the @handle burned into every frame; whether 16:9 shows subtitles
   timeline.channel_handle = style === "explainer" ? script.channel_handle || null : channel;
   timeline.subtitles_16x9 = script.subtitles_16x9 !== false;
-  // how a documentary changes scenes: "tear" (paper ripped in two, the default) or "fade"
-  timeline.transition = script.transition || "tear";
+  // a documentary's look: "news" (sports-news style: headline, red labels, source credits, the
+  // default) or "classic" (photos in tilted print borders, torn-paper cuts)
+  timeline.look = script.look || (profile.documentary || {}).look || "news";
+  // news: a headline kept on screen ([words] in accent) under a small red kicker pill
+  timeline.headline = script.headline || null;
+  timeline.kicker = script.kicker || null;
+  // how a documentary changes scenes: "tear" (paper ripped in two), "wipe" (a red swipe) or "fade"
+  timeline.transition = script.transition || (timeline.look === "news" ? "wipe" : "tear");
   // words a subtitle row must never split: proper names (studio.json "names") and the
   // glossary's Thai readings, which the browser's word breaker does not know
   const studio = existsSync(path.join(project, "studio.json")) ? JSON.parse(readFileSync(path.join(project, "studio.json"), "utf8")) : {};
@@ -88,6 +110,18 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
       if (l.scene.closeup === undefined) l.scene.closeup = !!a.closeup;
       if (!l.scene.focus) l.scene.focus = { x: a.x, y: a.y };
     }
+  }
+  // news: who each picture or clip came from, shown as "ที่มา: ..." (scene "source" wins)
+  const srcFile = path.join(project, "media", "sources.json");
+  const sources = docu && existsSync(srcFile) ? JSON.parse(readFileSync(srcFile, "utf8")) : {};
+  for (const l of timeline.lines) {
+    if (!docu) break;
+    const s = l.scene, found = [];
+    for (const h of [s, ...(Array.isArray(s.items) ? s.items : [])]) {
+      const c = h && h.media && creditOf(sources[h.media]);
+      if (c && !found.includes(c)) found.push(c);
+    }
+    s.credit = s.source || found.join(", ") || null;
   }
   for (const l of timeline.lines) {
     mediaUrls(l.scene);

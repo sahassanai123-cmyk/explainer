@@ -146,9 +146,21 @@ def test_clip_backdrop_allowed_on_number(tmp_path):
 
 
 def test_mix_warns_when_few_clips(tmp_path):
-    lines = [{"say": "ทดสอบภาพนิ่งล้วน", "scene": {"type": "photo", "media": "media/a.jpg"}} for _ in range(6)]
+    lines = [{"say": "ทดสอบภาพนิ่งล้วน", "scene": {"type": "photo", "media": "media/a.jpg"}} for _ in range(8)]
     code, out = project(tmp_path, lines)
-    assert "WARN  only 0% of scenes are clips; aim for about 70% clips, 20% photos, 10% graphics" in out
+    assert ("WARN  mix is 0% clips, 100% photos, 0% graphics, 0% drawings; "
+            "aim for about 40% clips, 40% photos, 10% graphics, 10% drawings") in out
+
+
+def test_drawing_scene_needs_its_svg(tmp_path):
+    lines = good()
+    lines[0]["scene"] = {"type": "drawing", "svg": "art/plan.svg", "title": "แผนการเล่น"}
+    code, out = project(tmp_path, lines)
+    assert "drawing art/plan.svg not found" in out
+    (tmp_path / "art").mkdir()
+    (tmp_path / "art" / "plan.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>', encoding="utf-8")
+    code, out = project(tmp_path, lines)
+    assert "not found" not in out and "unknown scene type" not in out
 
 
 def test_low_resolution_warns(tmp_path):

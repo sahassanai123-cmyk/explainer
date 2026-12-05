@@ -1,6 +1,7 @@
 {
  "name": "docu-min",
  "style": "documentary",
+ "look": "classic",
  "channel_handle": "@BehindThePitch",
  "formats": [
   {

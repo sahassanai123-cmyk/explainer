@@ -16,6 +16,7 @@ Where every file came from is kept in <project>/media/sources.json.
     python media.py cutout  <project> <media/file>           person cut out of the background (PNG)
     python media.py sheet   <project> <files...>             numbered contact sheet to look at
     python media.py use     <project> <media/cand/file> <scene#> [--as <name>]
+    python media.py credits <project>                       fill in older clips' on-screen credit (YouTube channel)
     python media.py analyze <project> [media/file ...]       close-up or wide shot, and where the person is
                                                              (default: every picture and clip in media/)
 """
@@ -181,8 +182,10 @@ def commons(project, query, n=8):
         ii = p["imageinfo"][0]
         meta = ii.get("extmetadata", {})
         desc = re.sub(r"<[^>]+>", "", (meta.get("ImageDescription") or {}).get("value") or "")[:200]
+        artist = re.sub(r"<[^>]+>", "", (meta.get("Artist") or {}).get("value") or "").strip()[:40]
         got = download(project, ii.get("thumburl") or ii["url"], page=ii.get("descriptionurl"),
-                       license=(meta.get("LicenseShortName") or {}).get("value"), title=p["title"][5:], desc=desc)
+                       license=(meta.get("LicenseShortName") or {}).get("value"), title=p["title"][5:], desc=desc,
+                       credit=f"{artist} / Wikimedia Commons" if artist else "Wikimedia Commons")
         if got:
             out.append(got)
         time.sleep(1)
@@ -264,6 +267,34 @@ def yt_sheet(project, url):
     return {"sheet": str(out), "title": info.get("title"), "duration": info.get("duration")}
 
 
+_CHANNELS = {}
+
+
+def yt_channel(url):
+    """The channel that posted a video, credited on screen as the clip's source (None if unknown)."""
+    vid = video_id(url)
+    if vid not in _CHANNELS:
+        r = ytdlp("--skip-download", "--no-playlist", "--print", "channel", url)
+        _CHANNELS[vid] = (r.stdout.strip().splitlines() or [None])[0] if not r.returncode else None
+    return _CHANNELS[vid]
+
+
+def credits(project):
+    """Fill in the on-screen credit of older clips (the YouTube channel), for the news look."""
+    f = Path(project) / "media" / "sources.json"
+    data = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    done = {}
+    for rel, e in data.items():
+        if e.get("credit") or "youtu" not in (e.get("url") or ""):
+            continue
+        c = yt_channel(e["url"])
+        if c:
+            e["credit"] = done[rel] = c
+    if done:
+        f.write_bytes(json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8"))
+    return done
+
+
 def clip(project, url, start, end):
     """Only start..end seconds of a video, without sound, as media/clip-<id>-<start>.mp4."""
     project = Path(project)
@@ -290,7 +321,7 @@ def clip(project, url, start, end):
         out.unlink(missing_ok=True)
         raise RuntimeError(m.stderr.strip()[-400:] or "ffmpeg failed")
     rel = out.relative_to(project).as_posix()
-    record(project, rel, url=url, kind="clip", start=float(start), end=float(end))
+    record(project, rel, url=url, kind="clip", start=float(start), end=float(end), credit=yt_channel(url))
     try:  # close-up or wide shot, for the tall format
         kind = analyze(project, [rel])[rel]
     except Exception:
@@ -343,7 +374,7 @@ def cutout(project, rel):
     srcinfo = json.loads((project / "media" / "sources.json").read_text(encoding="utf-8")).get(Path(rel).as_posix(), {}) \
         if (project / "media" / "sources.json").exists() else {}
     record(project, outrel, kind="cutout", source=Path(rel).as_posix(), url=srcinfo.get("url"), page=srcinfo.get("page"),
-           license=srcinfo.get("license"))
+           license=srcinfo.get("license"), credit=srcinfo.get("credit"))
     return {"file": outrel}
 
 
@@ -459,6 +490,8 @@ def main(argv=None):
                                                Path(project) / "media" / "cand" / f"look-{int(time.time())}.png"))}
         elif cmd == "use":
             out = use(project, rest[0], rest[1], as_name)
+        elif cmd == "credits":
+            out = credits(project)
         elif cmd == "analyze":
             out = analyze(project, rest or None)
         else:

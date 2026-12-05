@@ -100,7 +100,7 @@ def scene_cues(s):
 # Documentary videos (script.json "style": "documentary"): real photos and clips, both sizes.
 DOCU_SCENES = {
     "photo": [], "clip": [], "full": [], "person": ["name"], "quote": ["text"],
-    "number": ["value", "label"], "around": ["items"], "table": ["rows"], "chapter": ["title"],
+    "number": ["value", "label"], "around": ["items"], "table": ["rows"], "chapter": ["title"], "drawing": ["svg"],
 }
 CLIP_SCENES = ("clip", "full", "number", "quote")  # scenes that can play a clip (number/quote: behind the text)
 DOCU_LIMITS = {"name": 24, "role": 32, "label": 28, "by": 32}
@@ -147,6 +147,16 @@ def media_size(path):
 # it looks soft or blocky): full screen 16:9 needs 1280 wide, a cut-out stands ~1060 px tall,
 # a framed photo is ~870 px across
 SHARP = {"clip": ("w", 1280), "full": ("w", 1280), "person": ("h", 700), "photo": ("short", 580), "around": ("h", 350)}
+
+
+def scene_kind(s):
+    """clip, photo, graphic (numbers, tables, quotes, chapters) or drawing: what a scene shows most."""
+    m = s.get("media") or ""
+    if s.get("type") == "drawing":
+        return "drawing"
+    if Path(m).suffix.lower() in VIDEO:
+        return "clip"
+    return "photo" if m and s.get("type") in ("photo", "full", "person", "around", "quote") else "graphic"
 
 
 def check_documentary(project, profile, script):
@@ -204,6 +214,8 @@ def check_documentary(project, profile, script):
                 errors.append(f"{where}: around label is {len(it['label'])} characters; keep it to 16")
         if s.get("cue") and s["cue"] not in say:
             errors.append(f"{where}: cue \"{s['cue']}\" is not in say")
+        if t == "drawing" and s.get("svg") and not (project / s["svg"]).is_file():
+            errors.append(f"{where}: drawing {s['svg']} not found in the project folder")
         media = s.get("media")
         if media and t in SHARP and media_ok(project / media):
             size = media_size(project / media)
@@ -216,16 +228,13 @@ def check_documentary(project, profile, script):
         sec = len(say) / cps
         if t in ("photo", "full", "person") and media and Path(media).suffix.lower() not in VIDEO and sec > 8:
             warnings.append(f"{where}: one still picture for about {sec:.0f}s; split the line or add a picture")
-    # the mix the user wants: about 70% clips, 20% photos, 10% graphics
-    kinds = []
-    for line in lines:
-        s = line.get("scene", {})
-        m = s.get("media") or ""
-        kinds.append("clip" if Path(m).suffix.lower() in VIDEO else "photo" if m and s.get("type") in ("photo", "full", "person", "around") else "graphic")
-    if len(lines) >= 5:
-        share = round(100 * kinds.count("clip") / len(lines))
-        if share < 60:
-            warnings.append(f"only {share}% of scenes are clips; aim for about 70% clips, 20% photos, 10% graphics")
+    # the mix the user wants: about 40% clips, 40% photos, 10% graphics, 10% drawings
+    kinds = [scene_kind(line.get("scene", {})) for line in lines]
+    if len(lines) >= 8:
+        pct = {k: round(100 * kinds.count(k) / len(lines)) for k in ("clip", "photo", "graphic", "drawing")}
+        if pct["clip"] < 30 or pct["photo"] < 30 or pct["clip"] > 55 or pct["photo"] > 55 or not pct["drawing"]:
+            warnings.append(f"mix is {pct['clip']}% clips, {pct['photo']}% photos, {pct['graphic']}% graphics, {pct['drawing']}% drawings; "
+                            "aim for about 40% clips, 40% photos, 10% graphics, 10% drawings")
     if len(lines) >= 6 and len(types) < 4:
         warnings.append(f"only {len(types)} kinds of scene; mix in quotes, numbers, people and tables")
     chars = sum(len(l.get("say", "")) for l in lines) + max(0, len(lines) - 1)

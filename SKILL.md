@@ -357,9 +357,21 @@ carries `[สไตล์ สารคดี]`.
 - `@handle` pill burned into every frame, centred at the bottom: `"channel_handle"` in
   script.json, else `profile.channels.documentary` (the Studio's settings), else the older
   `profile.documentary.channel_handle`. Football: `"@BehindThePitch"`.
-- **Mostly moving pictures: about 70% of scenes are clips, 20% photos, 10% graphics** (number,
-  quote, table, chapter, around). Clips play full screen, never in a frame. `check.py` warns when
-  fewer than 60% of scenes are clips.
+- **Mix: about 40% clips, 40% photos, 10% graphics, 10% drawings.** Graphics are number, table,
+  chapter (and quote without a picture); drawings are `drawing` scenes (an SVG you draw: a
+  formation board, a timeline, a map, a simple diagram; never a drawn replay of a real match
+  moment). Clips and photos play full screen, never in a frame (news look). `check.py` warns when
+  clips or photos fall under 30% or go over 55%, or there is no drawing (8+ lines).
+- **News look** (the default, `"look": "news"`; `"look": "classic"` brings back tilted print
+  frames and paper tears): sports-news style. `"headline"` (script.json, ≤ about 40 characters,
+  `[words]` in yellow) shows big with a heavy black outline over line 1, under a red `"kicker"`
+  pill ("ข่าวด่วน", "อัปเดต", "ย้อนตำนาน"); any line may carry its own `"headline"` for a big
+  turn. Name tags are red pills. Cuts are a red swipe (`"transition": "fade"` or `"tear"` to
+  change). Every scene with someone else's picture or clip shows **"ที่มา: <credit>"** in the top
+  right: the YouTube channel for clips (`media.py clip` records it; `media.py credits <project>`
+  fills older projects), the author for Commons photos, else the site; a scene's `"source"`
+  overrides it. Take style cues from Thai football news channels only; never copy a channel's
+  name, logo or graphics.
 - No sure photo for a moment? Use a clip of that player (or team) **from that period, in that
   team's kit**: highlights of that season, a goal, a celebration, training. Only when neither a
   sure photo nor a sure clip exists, leave the scene's `media` as `null` with
@@ -379,15 +391,15 @@ carries `[สไตล์ สารคดี]`.
 }
 ```
 
-Scenes change with a paper tear (the old picture rips in two and pulls apart, with a
-ripping sound); `"transition": "fade"` in script.json uses a soft cross-fade instead.
+Scenes change with a red swipe in the news look, a paper tear in the classic look (the old
+picture rips in two and pulls apart); `"transition": "fade"` | `"tear"` | `"wipe"` picks one.
 `say` follows the normal rules (Thai script only, glossary spellings). `keep_words`: names the
 subtitles must never split across rows (studio.json `names` and the glossary are kept already).
 Scene types (media paths are inside the project, under `media/`):
 
 | type | use for | fields |
 |---|---|---|
-| `photo` | one real photo in a white print border | `media`, optional `label` + `role` (yellow name tag), `focus: {x, y}` (0–1 point of the picture kept in the middle of the frame, e.g. the face; default upper third), `move: "out"` (zoom out instead of in), `cue` (tag lands on it) |
+| `photo` | one real photo: full screen in the news look, a white print border in the classic look | `media`, optional `label` + `role` (yellow name tag), `focus: {x, y}` (0–1 point of the picture kept in the middle of the frame, e.g. the face; default upper third), `move: "out"` (zoom out instead of in), `cue` (tag lands on it) |
 | `clip` | most scenes: a short muted clip, full screen, darkened under the subtitles | `media` (mp4 from `media.py clip`), `start`/`end` (seconds in the file), `speed`, `focus`, `label` (tag top-left), `fit: "cover"` (see below) |
 | `full` | the opening hook, a big moment: full-bleed photo or clip | `media`, optional `label`, `focus` |
 | `person` | a person cut out of the background, with a name tag | `media` (the `-cut.png` from `media.py cutout`), `name` (≤24), `role` (≤32), `cue` |
@@ -396,6 +408,7 @@ Scene types (media paths are inside the project, under `media/`):
 | `around` | a subject and who/what surrounds it (clubs chasing a player) | `media` (centre, a cut-out works best), `items: [{media, label (≤16)}]` up to 6, `cue` |
 | `table` | standings, a short list of numbers | `title`, `columns`, `rows` (≤6, cells ≤16), `highlight` (row index), `cue` |
 | `chapter` | a chapter card between parts of the story | `label` ("บทที่ 2"), `title` |
+| `drawing` | about 10% of scenes: something drawn (formation, timeline, map, transfer path) | `svg` (your file in the project, e.g. `art/plan.svg`, any viewBox; stroked shapes draw themselves in, filled shapes and text fade in after), optional `title`, `cue` |
 
 **Wide clips on a tall screen.** In 9:16, a 16:9 clip (or wide photo) in a `clip`/`full` scene that
 is a **wide shot** shows big across the middle (sides trimmed a little) with its top and bottom

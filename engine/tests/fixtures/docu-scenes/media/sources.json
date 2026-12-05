@@ -1,0 +1,11 @@
+{
+ "media/clip.mp4": {
+  "url": "https://www.youtube.com/watch?v=abc",
+  "kind": "clip",
+  "credit": "Test FC"
+ },
+ "media/wide.jpg": {
+  "url": "https://upload.wikimedia.org/x/wide.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Wide.jpg"
+ }
+}
