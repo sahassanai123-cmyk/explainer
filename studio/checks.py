@@ -28,6 +28,8 @@ THAI = [
      r"สัดส่วนฉากตอนนี้ คลิป \1% รูป \2% กราฟิก \3% ภาพวาด \4% ควรเป็นคลิปราว 40% รูป 40% กราฟิก 10% ภาพวาด 10%"),
     (r'(\S+) is (\d+)s but the scene shows about (\d+)s from its start; set "moment".*',
      r'คลิป  ยาว  วิ แต่ฉากนี้เล่นแค่ราว  วิแรก ช่วงสำคัญท้ายคลิปจะหลุด ให้ตั้ง "moment" (วินาทีที่เกิดจังหวะสำคัญ)'),
+    (r"about (\d+)s of clips on screen; keep it under (\d+)s \(rights holders block Shorts with more\): shorten clip lines \(lines (.+) are over (\d+)s\) or show photos instead",
+     r"คลิปบอลบนจอรวมราว  วิ เกิน  วิ (เจ้าของลิขสิทธิ์จะบล็อก Shorts ทั้งโลก) ให้ย่อประโยคที่ใช้คลิปให้สั้น (ฉาก  ยาวเกิน  วิ) หรือเปลี่ยนเป็นรูป"),
     (r"estimated length (\d+)s vs target (\d+)s", r"ความยาวประมาณ \1 วินาที เป้าหมาย \2 วินาที"),
     (r"needs both say and caption", "ต้องมีทั้งบทพูดและคำบนจอ"),
     (r'say has English "(.+)"; write it as "(.+)"', r'บทพูดมีคำอังกฤษ "\1" ให้เขียนเป็น "\2" เสียงพากย์จะได้อ่านถูก'),

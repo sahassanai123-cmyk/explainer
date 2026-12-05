@@ -152,6 +152,22 @@ def test_mix_warns_when_few_clips(tmp_path):
             "aim for about 40% clips, 40% photos, 10% graphics, 10% drawings") in out
 
 
+def test_too_much_clip_footage_warns(tmp_path):
+    lines = good()
+    clip = "media/c.mp4"
+    (tmp_path / "media").mkdir(exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=green:s=320x180:d=2", str(tmp_path / clip)], check=True)
+    long_say = "ประตูนี้มาจากลูกเตะมุมที่ถูกโขกเข้าไปอย่างสวยงามในนาทีที่สิบเจ็ดของเกม" * 2
+    lines += [{"say": long_say, "scene": {"type": "clip", "media": clip}} for _ in range(3)]
+    code, out = project(tmp_path, lines)
+    assert "of clips on screen; keep it under 12s" in out
+    assert "lines 6, 7, 8 are over 4s" in out
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "studio"))
+    import checks
+    found = checks.parse_check(next(l for l in out.splitlines() if "of clips on screen" in l))
+    assert "บล็อก Shorts" in found[0]["text"], found
+
+
 def test_drawing_scene_needs_its_svg(tmp_path):
     lines = good()
     lines[0]["scene"] = {"type": "drawing", "svg": "art/plan.svg", "title": "แผนการเล่น"}

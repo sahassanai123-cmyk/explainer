@@ -420,6 +420,16 @@ crop (clips, photos, the editorial picture boxes) keeps the face in frame. Overr
 wide), cut-outs from photos at least ~700 px tall, framed photos at least ~600 px on the short
 side; `check.py` warns about anything smaller ("will look blurry").
 
+**Little match footage: at most ~12 s of clips in a whole video** (`profile.documentary.footage_sec`).
+Rights holders (Premier League highlights and the like) let a Short use their footage only up to a
+length they set; past it YouTube blocks the Short worldwide (a 72 s clip with ~25 s of match
+footage was blocked). So a clip scene is only the moment: a short line of 2–4 s (about 25–45
+spoken characters), `moment` on the goal, and the story around it (what led up to it, what it
+means, the reaction) goes on the next line over a photo, a number or a drawing. Split a long goal
+line in two rather than hold the clip. Clips behind a `quote` or `number` count too; prefer photos
+there. The 40% clips in the mix is a share of scenes, not of seconds: many short clip scenes, all
+quick. `check.py` warns past the limit and names the clip lines over 4 s.
+
 **Never cut off the goal.** A scene lasts only as long as its line (4–6 s) while a clip is often
 longer, so played from the top the end never shows, and the end is where the goal is. After
 cutting a clip, run `media.py frames <project> <clip>` (two frames a second, stamped with the

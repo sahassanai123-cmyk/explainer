@@ -105,6 +105,8 @@ DOCU_SCENES = {
 CLIP_SCENES = ("clip", "full", "number", "quote")  # scenes that can play a clip (number/quote: behind the text)
 DOCU_LIMITS = {"name": 24, "role": 32, "label": 28, "by": 32}
 DOCU_MAX_SEC = 180
+FOOTAGE_SEC = 12     # clip seconds on screen in one video (profile documentary.footage_sec overrides); a Short with ~25 s was blocked
+CLIP_LINE_SEC = 4    # a clip line longer than this shows more footage than the moment needs
 VIDEO = (".mp4", ".webm", ".mov", ".mkv", ".gif")
 
 
@@ -244,6 +246,21 @@ def check_documentary(project, profile, script):
         sec = len(say) / cps
         if t in ("photo", "full", "person") and media and Path(media).suffix.lower() not in VIDEO and sec > 8:
             warnings.append(f"{where}: one still picture for about {sec:.0f}s; split the line or add a picture")
+    # match footage on screen, in seconds: rights holders block a Short worldwide when its claimed
+    # footage runs past their limit, so the clips stay short (goal lines of 2-4 s) and few
+    limit = (profile.get("documentary") or {}).get("footage_sec", FOOTAGE_SEC)
+    footage, long_clips = 0.0, []
+    for n, line in enumerate(lines, 1):
+        s = line.get("scene", {})
+        if Path(s.get("media") or "").suffix.lower() in VIDEO and s.get("type") in CLIP_SCENES:
+            sec = len(line.get("say", "")) / cps
+            footage += sec
+            if sec > CLIP_LINE_SEC:
+                long_clips.append(n)
+    if footage > limit:
+        warnings.append(f"about {footage:.0f}s of clips on screen; keep it under {limit}s (rights holders block Shorts "
+                        f"with more): shorten clip lines (lines {', '.join(map(str, long_clips)) or '-'} are over "
+                        f"{CLIP_LINE_SEC}s) or show photos instead")
     # the mix the user wants: about 40% clips, 40% photos, 10% graphics, 10% drawings
     kinds = [scene_kind(line.get("scene", {})) for line in lines]
     if len(lines) >= 8:
