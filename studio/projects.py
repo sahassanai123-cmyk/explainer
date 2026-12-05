@@ -1,0 +1,267 @@
+"""The clips: the start page list, a clip's state, the live preview build, thumbnails and covers."""
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+from core import (
+    channel_defaults, ENGINE, FLAGS, lock, project_dir, projects_root, PY, read_json, run, sizes_of, stamp,
+    STUDIO, view_size, write_json,
+)
+from common import build_dir, doc_sizes, load_profile
+from script_txt import scene_cues
+from tts import line_voice, pending_chars
+import checks
+import gemini_tts
+
+
+# ---------------------------------------------------------------- voice and timing
+
+def real_voice_digest(script):
+    """The digest tts.py gives the real voice for this script, to tell if build/ is current."""
+    profile = load_profile()
+    tts = {**profile["tts"], **script.get("tts", {})}
+    cast = script.get("cast", {})
+    says = [l["say"] for l in script["lines"]]
+    provider = tts["provider"]
+    split = bool(cast) or provider == "elevenlabs"
+    voices = [line_voice(tts, cast, l) for l in script["lines"]] if split else tts[provider]
+    return hashlib.sha256(json.dumps([says if split else " ".join(says), provider, voices],
+                                     ensure_ascii=False).encode()).hexdigest()[:16]
+
+
+def real_voice_current(project, script):
+    tl = read_json(project / "build" / "timeline.json")
+    return bool(tl and tl.get("digest") == real_voice_digest(script)
+                and (project / "build" / "voice.wav").exists())
+
+
+PREPARED = {}  # slug -> {"js": str, "info": dict}
+
+
+def preview_provider_ok(old, script):
+    """The preview voice on disk is the one the settings ask for: Gemini when tts.preview is
+    "gemini" and a key is saved (an Edge stand-in made because Gemini failed counts for an
+    hour, so a used-up daily quota is not asked again on every refresh), else Edge."""
+    tts = {**load_profile()["tts"], **script.get("tts", {})}
+    want = "gemini" if tts.get("preview") == "gemini" and gemini_tts.api_key() else "edge"
+    if old.get("provider") == want:
+        return True
+    return want == "gemini" and time.time() - old.get("gemini_failed_at", 0) < 3600
+
+
+def refresh(slug):
+    """Bring the preview up to date: pick the voice (real if current, else the free preview
+    voice), then build the template's data with URLs on this server."""
+    project = project_dir(slug)
+    with lock(slug):
+        script = read_json(project / "script.json")
+        size = view_size(slug, script)
+        if real_voice_current(project, script):
+            source, tl_path = "real", project / "build" / "timeline.json"
+        else:
+            source, tl_path = "preview", project / "build" / "preview" / "timeline.json"
+            old = read_json(tl_path)
+            unchanged = old and [l["say"] for l in old["lines"]] == [l["say"] for l in script["lines"]]                 and not any(l.get("silent") for l in old["lines"]) and (tl_path.parent / "voice.wav").exists()                 and preview_provider_ok(old, script)
+            if not unchanged:  # moving or restyling parts needs no new voice
+                code, out = run(PY, str(STUDIO / "voice.py"), str(project))
+                if code:
+                    raise RuntimeError(out)
+        prep = ["node", str(ENGINE / "prepare.mjs"), str(project), str(tl_path), f"/files/{slug}/", *([size] if size else [])]
+        r = subprocess.run(prep, cwd=ENGINE, capture_output=True, creationflags=FLAGS)
+        if r.returncode and source == "preview" and b"lines changed" in r.stderr:
+            # script.json changed while the voice was being made (Claude edits in several steps)
+            run(PY, str(STUDIO / "voice.py"), str(project))
+            r = subprocess.run(prep, cwd=ENGINE, capture_output=True, creationflags=FLAGS)
+        if r.returncode:
+            err = r.stderr.decode("utf-8", "replace")
+            raise RuntimeError(next((l for l in err.splitlines() if "Error:" in l), err[-400:]).strip())
+        data = json.loads(r.stdout.decode("utf-8"))
+        audio = "build/voice.wav" if source == "real" else "build/preview/voice.wav"
+        stamp = int(time.time() * 1000)
+        PREPARED[slug] = {
+            "tl": tl_path, "voice_file": project / audio,
+            "js": "window.TIMELINE=" + json.dumps(data["timeline"], ensure_ascii=False)
+                  + ";window.PROFILE=" + json.dumps(data["profile"], ensure_ascii=False) + ";",
+            "info": {
+                "voice": source, "audio": f"/files/{slug}/{audio}?v={stamp}", "version": stamp,
+                "format": {k: data["profile"]["format"][k] for k in ("width", "height")},
+                "style": script.get("style") or "explainer", "formats": sizes_of(script), "size": size,
+                "total": data["timeline"]["total"],
+                "lines": [{"start": l["start"], "end": l["end"], "silent": l.get("silent", False),
+                           "charT0": (l.get("charT") or [l["start"]])[0], "charT": l.get("charT") or []}
+                          for l in data["timeline"]["lines"]],
+            },
+        }
+        return PREPARED[slug]["info"]
+
+
+def preview_sfx(slug, events, total):
+    """Sound effects for the preview: the events the template registered, synthesised by
+    sfx.py into build/preview/, mixed over the voice the preview plays."""
+    project = project_dir(slug)
+    prep = PREPARED[slug]
+    out_dir = project / "build" / "preview"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    voice = prep["voice_file"]
+    key = hashlib.sha256(json.dumps([events, total, str(voice), voice.stat().st_mtime]).encode()).hexdigest()[:16]
+    mix = out_dir / f"mix-{key}.wav"
+    if not mix.exists():
+        with lock(slug):
+            write_json(out_dir / "sfx.json", {"total": total, "events": events})
+            code, out = run(PY, str(ENGINE / "sfx.py"), str(project), "--build", str(out_dir))
+            if code:
+                raise RuntimeError(out)
+            for old in out_dir.glob("mix-*.wav"):
+                old.unlink(missing_ok=True)
+            code, out = run("ffmpeg", "-y", "-v", "error", "-i", str(voice), "-i", str(out_dir / "sfx.wav"),
+                            "-filter_complex", "[0:a][1:a]amix=inputs=2:normalize=0:duration=first[a]",
+                            "-map", "[a]", "-ac", "2", str(mix))
+            if code:
+                raise RuntimeError(out)
+    return {"audio": f"/files/{slug}/build/preview/{mix.name}"}
+
+
+def make_thumbs(slug):
+    """A small still of every scene for the timeline, rendered by the real template."""
+    project = project_dir(slug)
+    prep = PREPARED.get(slug) or {"tl": None}
+    if not prep["tl"]:
+        refresh(slug)
+        prep = PREPARED[slug]
+    lines = json.loads(Path(prep["tl"]).read_text(encoding="utf-8"))["lines"]
+    times = [round(max(l["start"] + 0.2, l["end"] - 0.35), 2) for l in lines]
+    build = project / "build"
+    size = view_size(slug, read_json(project / "script.json"))
+    code, out = run("node", "render.mjs", str(project), "--stills", ",".join(map(str, times)), "--timeline", str(prep["tl"]),
+                    *(["--format", size] if size else []))
+    if code:
+        raise RuntimeError(out[-400:])
+    thumbs = build / "thumbs"
+    shutil.rmtree(thumbs, ignore_errors=True)
+    thumbs.mkdir()
+    for n, t in enumerate(times):
+        still = build / f"still_{t:g}.png"
+        run("ffmpeg", "-y", "-v", "error", "-i", str(still), "-vf", "scale=180:-1", "-q:v", "4", str(thumbs / f"{n}.jpg"))
+    return {"count": len(times), "version": int(time.time() * 1000)}
+
+
+def cover_path(project, name, size):
+    return project / (f"{name}-cover-{size}.jpg" if size else f"{name}-cover.jpg")
+
+
+def covers(slug):
+    """The clip's cover images on disk, one per size: [{"size", "url"}]."""
+    project = project_dir(slug)
+    script = read_json(project / "script.json")
+    name = script.get("name") or slug
+    out = []
+    for size in doc_sizes(script) or [None]:
+        f = cover_path(project, name, size)
+        if f.is_file():
+            out.append({"size": size or "", "url": f"/files/{slug}/{f.name}?v={int(f.stat().st_mtime)}"})
+    return out
+
+
+def make_cover(slug, t=None):
+    """The clip's cover, one JPG per size: a still of the template at time t (seconds on the
+    preview timeline). Unset, the last time chosen, else late in the name card (the "title"
+    scene: QUEEN / FREDDIE / 1946 - 1991) when its animation has settled, else the first
+    scene. A 16:9 cover is 1280x720, YouTube's thumbnail size."""
+    project = project_dir(slug)
+    script = read_json(project / "script.json")
+    name = script.get("name") or slug
+    prep = PREPARED.get(slug) or {"tl": None}
+    if not prep["tl"]:
+        refresh(slug)
+        prep = PREPARED[slug]
+    lines = json.loads(Path(prep["tl"]).read_text(encoding="utf-8"))["lines"]
+    st = read_json(project / "studio.json", {})
+    if t is None:
+        t = st.get("cover_t")
+    if t is None or t == "auto":
+        kinds = [(l.get("scene") or {}).get("type") for l in script.get("lines", [])]
+        i = kinds.index("title") if "title" in kinds else 0
+        a, b = lines[i]["start"], lines[i]["end"]
+        t = a + (b - a) * (0.85 if "title" in kinds else 0.5)
+    total = lines[-1]["end"] if lines else 0
+    t = round(min(max(float(t), 0), max(total - 0.05, 0)), 2)
+    build = build_dir(project)
+    for size in doc_sizes(script) or [None]:
+        code, out = run("node", "render.mjs", str(project), "--stills", f"{t:g}", "--timeline", str(prep["tl"]),
+                        *(["--format", size] if size else []))
+        still = build / f"still_{t:g}.png"
+        if code or not still.is_file():
+            raise RuntimeError(out[-400:] or "สร้างปกไม่สำเร็จ")
+        w, h = map(int, size.split("x")) if size else (0, 0)
+        scale = ["-vf", "scale=1280:720"] if w > h and w > 1280 else []
+        code, out = run("ffmpeg", "-y", "-v", "error", "-i", str(still), *scale, "-q:v", "3", str(cover_path(project, name, size)))
+        if code:
+            raise RuntimeError(out[-400:])
+    st["cover_t"] = t
+    write_json(project / "studio.json", st)
+    return {"t": t, "covers": covers(slug)}
+
+
+def project_state(slug):
+    project = project_dir(slug)
+    script = read_json(project / "script.json")
+    studio = read_json(project / "studio.json", {})
+    code, out = run(PY, "check.py", str(project))
+    name = script.get("name") or slug
+    mp4 = project / f"{name}.mp4"
+    says = [l["say"] for l in script["lines"]]
+    # lines whose words changed since the real voice was made: they play with the free voice
+    real_tl = read_json(project / "build" / "timeline.json")
+    # matched by words, not position, so splitting, merging or moving lines keeps the marks right
+    real_says = {l.get("say") for l in real_tl["lines"]} if real_tl else set()
+    stale = [i for i, s in enumerate(says) if s not in real_says] if real_tl else []
+    return {
+        "slug": slug, "script": script, "studio": studio,
+        "check": checks.parse_check(out), "names": checks.names(project, script, studio),
+        "cues": [scene_cues(l) for l in script["lines"]],
+        "realVoice": {"current": real_voice_current(project, script), "chars": pending_chars(project),
+                      "total_chars": len(" ".join(says)), "stale": stale,
+                      "provider": load_profile()["tts"]["provider"]},
+        "mp4": f"/files/{slug}/{mp4.name}?v={int(mp4.stat().st_mtime)}" if mp4.exists() else None,
+        "draft": (lambda d: f"/files/{slug}/{d.name}?v={int(d.stat().st_mtime)}" if d.exists() else None)(project / f"{name}-draft.mp4"),
+        "style": script.get("style") or "explainer",
+        # a documentary's finished files, one per size
+        "outputs": [{"size": z, "url": (lambda f: f"/files/{slug}/{f.name}?v={int(f.stat().st_mtime)}" if f.exists() else None)(project / f"{name}-{z}.mp4")}
+                    for z in sizes_of(script)],
+        "stamp": stamp(project),
+    }
+
+
+def list_projects():
+    out = []
+    defaults = channel_defaults()
+    for p in projects_root().iterdir():
+        s = read_json(p / "script.json")
+        if not s:
+            continue
+        # the first scene's still, when one was ever taken, makes the card's picture
+        stills = sorted((f for f in p.glob("build/still_*.png") if re.fullmatch(r"still_[\d.]+", f.stem)),
+                        key=lambda f: float(f.stem[6:] or 0))
+        tl = read_json(p / "build" / "timeline.json") or read_json(p / "build" / "preview" / "timeline.json") or {}
+        name = s.get("name") or p.name
+        style = s.get("style") or "explainer"
+        own = "channel_name" if style == "explainer" else "channel_handle"
+        st = read_json(p / "studio.json", {})
+        # the card's picture: the clip's cover (portrait first), else the first scene's still
+        cover = next((f for f in (cover_path(p, name, z) for z in (doc_sizes(s) or [None])) if f.is_file()), None)
+        thumb = (f"/files/{p.name}/{cover.name}?v={int(cover.stat().st_mtime)}" if cover
+                 else f"/files/{p.name}/build/{stills[0].name}" if stills else None)
+        posted = sorted({x.get("platform") for x in st.get("posts", []) if x.get("url") and not x.get("error")} - {None})
+        out.append({"slug": p.name, "name": name, "lines": len(s.get("lines", [])), "style": style,
+                    "channel": s[own] if own in s else defaults.get(style) or "",
+                    "modified": (p / "script.json").stat().st_mtime, "seconds": tl.get("total"),
+                    "topic": st.get("topic") or "",
+                    "title": (st.get("post_draft") or {}).get("title") or "",
+                    "hook": re.sub(r"[\[\]]", "", next((l.get("caption") for l in s.get("lines", []) if l.get("caption")), "")),
+                    "thumb": thumb, "posted": posted,
+                    "mp4": any(f for f in p.glob("*.mp4") if not f.stem.endswith("-draft"))})
+    return sorted(out, key=lambda x: -x["modified"])
