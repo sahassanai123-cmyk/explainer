@@ -125,6 +125,15 @@ def media_ok(path):
         return False
 
 
+def media_duration(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True)
+    try:
+        return float(r.stdout.strip())
+    except ValueError:
+        return None
+
+
 def media_size(path):
     """(width, height) of a picture or the first video stream, or None."""
     if path.suffix.lower() in VIDEO:
@@ -222,6 +231,13 @@ def check_documentary(project, profile, script):
             side, need = SHARP[t]
             if size and {"w": size[0], "h": size[1], "short": min(size)}[side] < need:
                 warnings.append(f"{where}: {media} is only {size[0]}x{size[1]}; it will look blurry, find a bigger one")
+        # a clip longer than its scene shows only its first seconds unless the scene says which part
+        if media and Path(media).suffix.lower() in VIDEO and media_ok(project / media)                 and s.get("moment") is None and s.get("start") is None and s.get("end") is None:
+            clip_len = media_duration(project / media)
+            scene_len = len(say) / cps * float(s.get("speed") or 1)
+            if clip_len and clip_len > scene_len + 1.5:
+                warnings.append(f"{where}: {media} is {clip_len:.0f}s but the scene shows about {scene_len:.0f}s from its start; "
+                                "set \"moment\" (the second the key action happens) so it is not cut off")
         if media and media == prev_media:
             warnings.append(f"{where}: same picture as the line before; show something new")
         prev_media = media

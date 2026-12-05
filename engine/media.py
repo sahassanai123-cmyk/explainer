@@ -16,6 +16,7 @@ Where every file came from is kept in <project>/media/sources.json.
     python media.py cutout  <project> <media/file>           person cut out of the background (PNG)
     python media.py sheet   <project> <files...>             numbered contact sheet to look at
     python media.py use     <project> <media/cand/file> <scene#> [--as <name>]
+    python media.py frames  <project> <media/clip.mp4>        2 frames a second, stamped: find the scene's "moment"
     python media.py credits <project>                       fill in older clips' on-screen credit (YouTube channel)
     python media.py analyze <project> [media/file ...]       close-up or wide shot, and where the person is
                                                              (default: every picture and clip in media/)
@@ -279,6 +280,36 @@ def yt_channel(url):
     return _CHANNELS[vid]
 
 
+def frames(project, rel, fps=2):
+    """A clip's frames as one sheet, each stamped with its second in the file, for finding the
+    moment (the goal, the save) a scene must show: set it as the scene's "moment"."""
+    project = Path(project)
+    src = project / rel
+    tmp = project / "media" / "cand" / f"frames-{src.stem}"
+    tmp.mkdir(parents=True, exist_ok=True)
+    for old in tmp.glob("*.jpg"):
+        old.unlink()
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vf", f"fps={fps},scale=320:-2", str(tmp / "%04d.jpg")],
+                       capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stderr.strip()[-400:] or "ffmpeg failed")
+    shots = sorted(tmp.glob("*.jpg"))
+    if not shots:
+        raise RuntimeError("no frames")
+    per = 6
+    w, h = Image.open(shots[0]).size
+    sheet = Image.new("RGB", (per * w, -(-len(shots) // per) * (h + 22)), (20, 20, 20))
+    d = ImageDraw.Draw(sheet)
+    for k, f in enumerate(shots):
+        x, y = (k % per) * w, (k // per) * (h + 22)
+        sheet.paste(Image.open(f), (x, y))
+        d.text((x + 4, y + h + 4), f"{k / fps:.1f}s", fill=(255, 210, 63))
+    out = project / "media" / "cand" / f"frames-{src.stem}.png"
+    sheet.save(out)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return {"sheet": str(out), "seconds": round(len(shots) / fps, 1)}
+
+
 def credits(project):
     """Fill in the on-screen credit of older clips (the YouTube channel), for the news look."""
     f = Path(project) / "media" / "sources.json"
@@ -490,6 +521,8 @@ def main(argv=None):
                                                Path(project) / "media" / "cand" / f"look-{int(time.time())}.png"))}
         elif cmd == "use":
             out = use(project, rest[0], rest[1], as_name)
+        elif cmd == "frames":
+            out = frames(project, rest[0])
         elif cmd == "credits":
             out = credits(project)
         elif cmd == "analyze":

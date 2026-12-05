@@ -400,7 +400,7 @@ Scene types (media paths are inside the project, under `media/`):
 | type | use for | fields |
 |---|---|---|
 | `photo` | one real photo: full screen in the news look, a white print border in the classic look | `media`, optional `label` + `role` (yellow name tag), `focus: {x, y}` (0–1 point of the picture kept in the middle of the frame, e.g. the face; default upper third), `move: "out"` (zoom out instead of in), `cue` (tag lands on it) |
-| `clip` | most scenes: a short muted clip, full screen, darkened under the subtitles | `media` (mp4 from `media.py clip`), `start`/`end` (seconds in the file), `speed`, `focus`, `label` (tag top-left), `fit: "cover"` (see below) |
+| `clip` | most scenes: a short muted clip, full screen, darkened under the subtitles | `media` (mp4 from `media.py clip`), `moment` (the second in the file the key action happens: the ball going in; the scene then shows the part leading to it, see below), `start`/`end` (seconds in the file), `speed`, `focus`, `label` (tag top-left), `fit: "cover"` (see below) |
 | `full` | the opening hook, a big moment: full-bleed photo or clip | `media`, optional `label`, `focus` |
 | `person` | a person cut out of the background, with a name tag | `media` (the `-cut.png` from `media.py cutout`), `name` (≤24), `role` (≤32), `cue` |
 | `quote` | something someone said | `text` (Thai, ≤60), `en` (the original words), `by` (≤32), optional `media` (their photo, or a clip) |
@@ -419,6 +419,16 @@ crop (clips, photos, the editorial picture boxes) keeps the face in frame. Overr
 `"fit": "wide"` (always the soft wide view). **Sharpness:** use clips of 1080p (at least 1280
 wide), cut-outs from photos at least ~700 px tall, framed photos at least ~600 px on the short
 side; `check.py` warns about anything smaller ("will look blurry").
+
+**Never cut off the goal.** A scene lasts only as long as its line (4–6 s) while a clip is often
+longer, so played from the top the end never shows, and the end is where the goal is. After
+cutting a clip, run `media.py frames <project> <clip>` (two frames a second, stamped with the
+second) and **Read it**: find the frame where the ball goes in (the save, the tackle, the red card)
+and give the scene `"moment": <that second>`. The part shown is then picked to reach it about 60%
+into the scene and hold the last frame. `check.py` warns about a clip longer than its scene with
+no `moment`/`start`. A scene about a goal must show that goal, never only the build-up or the
+celebration. Highlight videos cut straight to the next chance: if the sheet shows a cut to
+another play soon after the moment, give `start`/`end` instead so the scene ends before it.
 
 A cut every 3–6 seconds: about one line per picture; split long lines rather than hold one
 still for more than ~8 s. Mix at least four scene types.

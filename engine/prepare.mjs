@@ -151,6 +151,14 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
     ensureFfmpeg();
     const src = path.resolve(project, clipFile);
     const speed = s.speed || 1;
+    // "moment": the second in the file where the thing happens (the goal goes in). A scene is
+    // usually shorter than its clip, and played from the top it would end before that moment, so
+    // the part shown is picked to reach it about 60% into the scene, then hold its last frame.
+    if (s.moment != null && s.start == null) {
+      const len = probe(src).duration || Infinity, show = (l.end - l.start + 0.3) * speed;
+      s.start = +Math.max(0, Math.min(s.moment - show * 0.6, len - show)).toFixed(2);
+      if (s.loop == null) s.loop = false;
+    }
     const key = createHash("md5").update(JSON.stringify([clipFile, statSync(src).mtimeMs, s.start || 0, s.end || null, speed, FPS]))
       .digest("hex").slice(0, 12);
     const dir = path.join(BUILD, "media", key);
