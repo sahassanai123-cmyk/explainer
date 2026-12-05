@@ -16,6 +16,7 @@ The voice is reused automatically while the spoken text is unchanged, so
 fixing visuals and re-running never spends TTS credits.
 """
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -62,6 +63,12 @@ def preview_sheet(project, build, timeline, size=None):
     subprocess.check_call(["ffmpeg", "-y", "-v", "error", *inputs,
                            "-filter_complex", filt, str(sheet)])
     print(f"preview: {sheet} ({len(times)} scenes, {timeline['total']:.1f}s, {rows}x{cols})")
+
+
+def expected_frames(total, fps):
+    """The frames render.mjs writes: JS Math.round, halves up (Python's round() takes halves to
+    even, so 72.75 s at 30 fps would expect 2182 for the 2183 rendered and fail a good export)."""
+    return math.floor(total * fps + 0.5)
 
 
 def main():
@@ -113,7 +120,7 @@ def main():
         run("node", "render.mjs", str(project), *(["--draft"] if "--draft" in flags else []), *(["--format", size] if size else []), *extra)
         out = project / (f"{name}-{size}.mp4" if size else f"{name}.mp4")
         frames, lufs, peak = probe(out)
-        expected = round(timeline["total"] * fps)
+        expected = expected_frames(timeline["total"], fps)
         ok = frames == expected
         failed |= not ok
         print(json.dumps({"video": str(out), "seconds": round(timeline["total"], 2), "frames": frames,

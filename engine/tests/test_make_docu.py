@@ -43,3 +43,9 @@ def test_preview_sheet_per_size(tmp_path):
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
     assert (proj / "build" / "preview-1080x1920.png").is_file()
     assert (proj / "build" / "preview-1920x1080.png").is_file()
+
+
+def test_expected_frames_rounds_halves_up_like_render():
+    import make
+    assert make.expected_frames(72.75, 30) == 2183
+    assert make.expected_frames(10.0, 30) == 300
