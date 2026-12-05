@@ -97,6 +97,10 @@ def main():
     name = script.get("name") or project.name
     # a documentary goes out in every size it lists; an explainer in its one size
     sizes = doc_sizes(script) or [None]
+    # --sizes 1080x1920,1920x1080: export only these of the clip's sizes (the Studio's size picker)
+    if "--sizes" in sys.argv and sizes != [None]:
+        want = sys.argv[sys.argv.index("--sizes") + 1].split(",")
+        sizes = [z for z in sizes if z in want] or sizes
 
     if "--preview" in flags:
         for size in sizes:
@@ -104,7 +108,8 @@ def main():
         return
 
     failed = False
-    for size in sizes:
+    for i, size in enumerate(sizes, 1):
+        print(f"size {i}/{len(sizes)} {size or ''}".rstrip(), flush=True)  # the Studio's progress reads this
         run("node", "render.mjs", str(project), *(["--draft"] if "--draft" in flags else []), *(["--format", size] if size else []), *extra)
         out = project / (f"{name}-{size}.mp4" if size else f"{name}.mp4")
         frames, lufs, peak = probe(out)

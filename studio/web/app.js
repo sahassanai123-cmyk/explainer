@@ -39,13 +39,69 @@ const tc = t => {
 };
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const frameWin = () => $("frame").contentWindow;
-function status(text, err) {
-  $("status").hidden = !text;
-  $("statusText").textContent = text || "";
-  $("status").classList.toggle("err", !!err);
-  S.statusErr = !!err && !!text;
+// The log under the timeline. Every status() call is one line with its time and a kind:
+// err (red), ok (green: "...เสร็จ/แล้ว"), busy (amber: "กำลัง...", "...%", "…"), or info.
+// A busy line is replaced by the next message instead of piling up, so a polling loop that
+// reports "อัปโหลด 10%… 20%…" leaves one line that ends as the result.
+const LOG_MAX = 200;
+function logKind(text, err) {
+  if (err) return "err";
+  if (/กำลัง|…|\.\.\.|\d+%|รอคิว/.test(text)) return "busy";
+  if (/เสร็จ|แล้ว|สำเร็จ|✓/.test(text)) return "ok";
+  return "info";
 }
-$("statusClose").onclick = () => status("");
+// One log row per message, tagged with the clip it is about (the open project unless told).
+// A clip's "busy" row is updated in place until that clip's next non-busy message replaces it.
+function status(text, err, clip = S.slug || "") {
+  S.statusErr = !!err && !!text;
+  if (!text) return;  // "" used to hide the old bar; the log keeps its history
+  const list = $("logList"), kind = logKind(text, err);
+  const t = new Date(), p = n => String(n).padStart(2, "0");
+  let li = [...list.querySelectorAll("li.busy")].find(r => r.dataset.clip === clip);
+  if (li && li.dataset.text === text) return;
+  if (!li || kind !== "busy") {
+    li?.remove();
+    li = document.createElement("li");
+    list.append(li);
+    while (list.children.length > LOG_MAX) list.firstElementChild.remove();
+  }
+  li.dataset.kind = kind; li.dataset.text = text; li.dataset.clip = clip;
+  li.className = "logRow " + kind;
+  const ic = { err: "alert", ok: "check", busy: null, info: null }[kind];
+  li.innerHTML = `<time>${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}</time>`
+    + (ic ? icon(ic) : `<i class="dot"></i>`) + (clip ? `<b class="clip">${esc(clip)}</b>` : "") + `<span>${esc(text)}</span>`;
+  li.title = (clip ? clip + ": " : "") + text;
+  const busy = [...list.querySelectorAll("li.busy")].pop();
+  $("logNow").textContent = busy ? busy.title : "";
+  list.scrollTop = list.scrollHeight;
+}
+$("logClear").onclick = () => { $("logList").innerHTML = ""; $("logNow").textContent = ""; };
+// log panel height: drag its header up/down; double-click folds it to the header or opens it again
+(() => {
+  const log = $("log"), head = $("logHead"), HEAD = 27, OPEN = 142;
+  const max = () => Math.round(innerHeight * 0.6);
+  const set = h => { h = Math.max(HEAD, Math.min(max(), Math.round(h))); log.style.height = h + "px";
+    log.classList.toggle("folded", h <= HEAD); return h; };
+  let last = +localStorage.getItem("logOpenH") || OPEN;
+  set(+localStorage.getItem("logH") || OPEN);
+  const save = h => { localStorage.setItem("logH", h); if (h > HEAD) localStorage.setItem("logOpenH", last = h); };
+  head.addEventListener("pointerdown", e => {
+    if (e.button || e.target.closest("button")) return;
+    e.preventDefault();
+    const y0 = e.clientY, h0 = log.offsetHeight; let h = h0;
+    head.setPointerCapture(e.pointerId); log.classList.add("sizing");
+    const move = ev => { h = set(h0 + (y0 - ev.clientY)); };
+    const up = () => { head.removeEventListener("pointermove", move); log.classList.remove("sizing");
+      if (h !== h0) save(h); };
+    head.addEventListener("pointermove", move);
+    head.addEventListener("pointerup", up, { once: true });
+    head.addEventListener("pointercancel", up, { once: true });
+  });
+  head.addEventListener("dblclick", e => {
+    if (e.target.closest("button")) return;
+    save(set(log.offsetHeight > HEAD ? HEAD : last));
+  });
+})();
 
 // styled replacement for confirm()/alert(): resolves with the clicked action's value
 function ask({ title, icon: ic, body, actions }) {
@@ -62,14 +118,15 @@ function ask({ title, icon: ic, body, actions }) {
 // ------------------------------------------------------------------ home and projects
 // the start modal: new project on the left, existing projects on the right. It opens over
 // the editor at launch and from the home button; Esc closes it only while a project is open.
-async function goHome() {
+async function goHome(focusId = "projSearch") {
   pause();
   closeLaneEdit(); closeMenu();
   $("startClose").hidden = !S.slug;
   if (!$("start").open) $("start").showModal();
-  S.projects = await api("/api/projects");
+  [S.projects, S.chanDefaults] = await Promise.all([api("/api/projects"), api("/api/channels").catch(() => ({}))]);
+  drawNewForm();
   drawProjects();
-  setTimeout(() => $("projSearch").focus(), 0);
+  setTimeout(() => $(focusId).focus(), 0);
 }
 // Chrome lets Esc close a modal without a cancelable cancel event, so stop the key itself
 // and reopen if it closed anyway with nothing open behind it
@@ -79,26 +136,62 @@ $("start").addEventListener("close", () => { if (!S.slug) setTimeout(() => $("st
 $("startClose").onclick = () => $("start").close();
 $("projSearch").oninput = () => drawProjects();
 
+// ---- the recent clips: two-column cards (cover, style, channel, title, what is done), grouped by day,
+// filtered by channel and by the search box
+const STYLE_NAME = { explainer: "อธิบาย", documentary: "สารคดี", editorial: "นิตยสาร" };
+const chanKey = c => String(c || "").toLowerCase().replace(/[^a-z0-9฀-๿]/g, "");
+S.projFilter = "";
 function drawProjects() {
+  const all = S.projects || [];
+  const fkey = c => chanKey(c) || "-";  // "-": clips without a channel ("" is the "all" chip)
   const q = $("projSearch").value.trim().toLowerCase();
-  const list = (S.projects || []).filter(p => !q || p.slug.toLowerCase().includes(q));
-  const ago = t => {
-    const d = (Date.now() / 1000 - t) / 86400;
-    return d < 1 ? "วันนี้" : d < 2 ? "เมื่อวาน" : `${Math.floor(d)} วันก่อน`;
-  };
-  $("projectGrid").innerHTML = list.length ? list.map(p => `
-    <div class="card" role="button" tabindex="0" data-slug="${esc(p.slug)}" title="${esc(p.slug)}">
-      <div class="thumb" ${p.thumb ? `style="background-image:url('${esc(p.thumb)}')"` : ""}>${p.thumb ? "" : icon("film")}</div>
-      <div class="info"><b>${esc(p.slug)}</b>
-        <span>${p.lines} ฉาก${p.seconds ? ` · ${fmt(p.seconds)}` : ""} · ${ago(p.modified)}${p.mp4 ? ' <i class="tag video">มีวิดีโอ</i>' : ""}</span>
-        <div class="acts"><button type="button" data-q="draft" title="ส่งออกร่างเข้าคิว">${icon("draft")}ร่าง</button><button type="button" data-q="render" title="ส่งออกเข้าคิว (เสียงจริงถ้าพากย์แล้ว ไม่งั้นใช้เสียงฟรี)">${icon("export")}ส่งออก</button></div></div>
-    </div>`).join("")
-    : `<p class="muted">${q ? "ไม่พบโปรเจคชื่อนี้" : "ยังไม่มีโปรเจค เริ่มจากสร้างโปรเจคใหม่ทางซ้าย"}</p>`;
-  for (const c of $("projectGrid").children) {
-    if (!c.dataset.slug) continue;
+  // channel chips: one per channel, spelled as the style's default spells it when they match
+  const shown = new Map();
+  for (const c of Object.values(S.chanDefaults || {})) if (c && typeof c === "string") shown.set(fkey(c), c);
+  const counts = new Map();
+  for (const p of all) {
+    const k = fkey(p.channel);
+    if (!shown.has(k)) shown.set(k, p.channel || "ไม่มีช่อง");
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  if (S.projFilter && !counts.has(S.projFilter)) S.projFilter = "";
+  const chips = [["", `ทั้งหมด`, all.length], ...[...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, shown.get(k), n])];
+  $("projFilter").innerHTML = chips.map(([k, name, n]) =>
+    `<button type="button" class="chip${k === S.projFilter ? " on" : ""}" data-k="${esc(k)}">${esc(name)}<small>${n}</small></button>`).join("");
+  for (const b of $("projFilter").children) b.onclick = () => { S.projFilter = b.dataset.k; drawProjects(); };
+
+  const list = all.filter(p => (!S.projFilter || fkey(p.channel) === S.projFilter)
+    && (!q || [p.slug, p.topic, p.title, p.hook].some(t => String(t || "").toLowerCase().includes(q))));
+  const day = t => { const d = new Date(t * 1000); d.setHours(0, 0, 0, 0); return d; };
+  const today = day(Date.now() / 1000);
+  const group = t => { const n = Math.round((today - day(t)) / 864e5); return n <= 0 ? "วันนี้" : n === 1 ? "เมื่อวาน" : n < 7 ? "7 วันที่ผ่านมา" : "ก่อนหน้านั้น"; };
+  const when = t => { const d = new Date(t * 1000), n = Math.round((today - day(t)) / 864e5);
+    return n <= 0 ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} น.` : n === 1 ? "เมื่อวาน" : `${n} วันก่อน`; };
+  let html = "", last = "";
+  for (const p of list) {
+    const g = group(p.modified);
+    if (g !== last) { html += `<h3 class="pGroup">${g}</h3>`; last = g; }
+    const badges = [
+      p.mp4 ? `<i class="bdg vid">${icon("film")}วิดีโอ</i>` : `<i class="bdg none">ยังไม่ส่งออก</i>`,
+      ...(p.posted || []).map(x => `<i class="bdg ${x === "youtube" ? "yt" : "fb"}">${icon("check")}${x === "youtube" ? "YouTube" : "Facebook"}</i>`),
+      ...(p.mp4 && !(p.posted || []).length ? [`<i class="bdg none">ยังไม่โพสต์</i>`] : []),
+    ].join("");
+    html += `<div class="pCard" role="button" tabindex="0" data-slug="${esc(p.slug)}" title="เปิด ${esc(p.slug)}">
+      <div class="pThumb" ${p.thumb ? `style="background-image:url('${esc(p.thumb)}')"` : ""}>${p.thumb ? "" : icon("film")}</div>
+      <div class="pInfo">
+        <div class="pTop"><span class="sTag ${esc(p.style)}">${STYLE_NAME[p.style] || esc(p.style)}</span><span class="pCh">${esc(p.channel || "")}</span><span class="pWhen">${when(p.modified)}</span></div>
+        <b class="pTitle"${p.topic && p.title ? ` title="ชื่อโพสต์: ${esc(p.title)}"` : ""}>${esc(p.topic || p.title || p.hook || p.slug)}</b>
+        <small class="pSlug">${esc(p.slug)} · ${p.lines} ฉาก${p.seconds ? ` · ${fmt(p.seconds)}` : ""}</small>
+        <div class="pFoot"><span class="pBadges">${badges}</span>
+          <span class="acts"><button type="button" class="ghost" data-q="draft" title="ส่งออกร่างเข้าคิว">${icon("draft")}ร่าง</button><button type="button" class="ghost" data-q="render" title="ส่งออกเข้าคิว (เสียงจริงถ้าพากย์แล้ว ไม่งั้นใช้เสียงฟรี)">${icon("export")}ส่งออก</button></span></div>
+      </div>
+    </div>`;
+  }
+  $("projectGrid").innerHTML = html || `<p class="muted">${q || S.projFilter ? "ไม่พบคลิปที่ตรงกัน" : "ยังไม่มีคลิป เริ่มจากสร้างคลิปใหม่ทางซ้าย"}</p>`;
+  for (const c of $("projectGrid").querySelectorAll(".pCard")) {
     c.onclick = e => {
-      const q = e.target.closest("button[data-q]");
-      if (q) return enqueue(c.dataset.slug, q.dataset.q);
+      const b = e.target.closest("button[data-q]");
+      if (b) return enqueue(c.dataset.slug, b.dataset.q);
       openProject(c.dataset.slug);
     };
     c.onkeydown = e => { if (e.key === "Enter") openProject(c.dataset.slug); };
@@ -1480,6 +1573,7 @@ async function postDialog() {
           ${yt.connected ? field("ช่อง", `<select id="pYtChan">${ytChans.map(c => `<option value="${esc(c.id)}" ${c.id === ytChan ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select>`) : ""}
           ${ytDead.length ? `<p class="fine warnTxt">หมดอายุ ต้องเชื่อมใหม่: ${ytDead.map(c => esc(c.title)).join(", ")}</p>` : ""}
           ${field("ไฟล์", `<select id="pYtFile">${fileOpts(ytFile)}</select>`)}
+          ${field("ปก", `<div class="pCover" id="pCover"></div>`)}
           ${field("การมองเห็น", seg("pYtPriv", [["private", "ส่วนตัว"], ["unlisted", "ไม่แสดง"], ["public", "สาธารณะ"]], pr.privacy || "private"))}
           <p class="fine">แอปยังไม่ผ่านการตรวจของ YouTube คลิปจะขึ้นเป็นส่วนตัวเสมอ · แนวตั้งไม่เกิน 3 นาทีเป็น Shorts</p>
         </div>
@@ -1538,7 +1632,7 @@ async function postDialog() {
     const w = whenDate();
     form = {
       yt: q("pYt").checked, fb: q("pFb").checked, ytFile: q("pYtFile").value, priv: radio("pYtPriv"),
-      ytChan: yt.connected ? q("pYtChan").value : null,
+      ytChan: yt.connected ? q("pYtChan").value : null, thumb: !!q("pThumb")?.checked,
       page: fb.connected ? q("pFbPage").value : null, fbFile: q("pFbFile").value, kind: radio("pFbKind"),
       title: q("pTitle").value.trim(), desc: q("pDesc").value, tags: q("pTags").value.split(",").map(s => s.trim()).filter(Boolean),
       cap: q("pCap").value, later: radio("pWhen") === "later",
@@ -1572,6 +1666,35 @@ async function postDialog() {
     const btn = $("dialogActions").querySelector("button.primary");
     btn.innerHTML = icon(later ? "clock" : "export") + (later ? "ตั้งเวลาโพสต์" : "โพสต์ทันที");
   };
+  // the cover: a still of the name card (or a frame the user picks), sent as the YouTube thumbnail
+  let covers = info.covers || [], coverBusy = false, coverErr = "";
+  const playT = currentTime();
+  const drawCover = () => {
+    const f = fileOf(q("pYtFile").value), size = MULTI(info.style) ? `${f.width}x${f.height}` : "";
+    const c = covers.find(c => c.size === size);
+    const keep = q("pThumb") ? q("pThumb").checked : true;
+    q("pCover").innerHTML = `<div class="pCoverImg ${f.height > f.width ? "v" : "h"}">${coverBusy ? `<span class="spinner"></span>`
+        : c ? `<a href="${esc(c.url)}" target="_blank" title="เปิดดูขนาดเต็ม"><img src="${esc(c.url)}" alt=""></a>` : `<span class="fine">ยังไม่มีปก</span>`}</div>
+      <div class="pCoverSide">
+        <label class="pCheck"><input type="checkbox" id="pThumb" ${keep ? "checked" : ""} ${c ? "" : "disabled"}> แนบเป็นปก YouTube</label>
+        <button type="button" class="ghost pSm" id="pCoverAuto" ${coverBusy ? "disabled" : ""}>${icon("sparkle")}ใช้ฉากชื่อเป็นปก</button>
+        <button type="button" class="ghost pSm" id="pCoverHere" ${coverBusy ? "disabled" : ""} title="เฟรมที่หัวอ่านอยู่ตอนเปิดหน้าต่างนี้">${icon("target")}ใช้เฟรมตรงหัวอ่าน (${playT.toFixed(1)} วิ)</button>
+        ${coverErr ? `<p class="fine warnTxt">${esc(coverErr)}</p>` : `<p class="fine">ช่องต้องยืนยันเบอร์โทรก่อน YouTube ถึงรับปกเอง</p>`}
+      </div>`;
+    q("pCoverAuto").onclick = () => makeCover("auto");
+    q("pCoverHere").onclick = () => makeCover(playT);
+  };
+  const makeCover = async t => {
+    coverBusy = true; coverErr = ""; drawCover();
+    try { covers = (await api(`/api/p/${S.slug}/cover`, { method: "POST", body: t == null ? {} : { t } })).covers; }
+    catch (e) { coverErr = e.message; }
+    coverBusy = false;
+    if ($("dialog").open && q("pCover")) drawCover();
+  };
+  q("pYtFile").addEventListener("change", drawCover);
+  drawCover();
+  if (!covers.length) makeCover();  // first time: make it from the name card
+
   const syncCount = () => { q("pTitleN").textContent = `${q("pTitle").value.length}/100`; };
   if (fb.connected) { q("pFbFile").onchange = syncFb; syncFb(); }
   q("pYt").onchange = q("pFb").onchange = syncOn; syncOn();
@@ -1606,7 +1729,7 @@ async function postDialog() {
   $("dialog").classList.remove("wide");
   if (!ok || !form) return;
   const targets = [];
-  if (form.yt) targets.push({ platform: "youtube", file: form.ytFile, privacy: form.priv, channel: form.ytChan });
+  if (form.yt) targets.push({ platform: "youtube", file: form.ytFile, privacy: form.priv, channel: form.ytChan, thumb: form.thumb });
   if (form.fb) targets.push({ platform: "facebook", file: form.fbFile, page: form.page, reel: form.kind === "reel" });
   if (!targets.length) return status("ยังไม่ได้เลือก YouTube หรือ Facebook", true);
   if (form.yt && !form.title) return status("ใส่ชื่อคลิปก่อน", true);
@@ -1638,7 +1761,8 @@ async function postDialog() {
     const res = job.log.map(l => l.text).filter(t => t.startsWith("RESULT ")).map(t => JSON.parse(t.slice(7)));
     await ask({ title: job.ok ? "โพสต์แล้ว" : "โพสต์ไม่ครบ", icon: job.ok ? "check" : "alert",
       body: res.map(r => r.error ? `<p>✗ ${esc(r.platform)}: ${esc(r.error)}</p>`
-        : `<p>✓ ${esc(r.platform === "youtube" ? "YouTube" : "Facebook " + (r.kind === "reel" ? "Reels" : "วิดีโอ"))}${r.page || r.channel ? " · " + esc(r.page || r.channel) : ""}${r.publish_at ? " · ตั้งเวลาแล้ว" : ""}${r.privacy ? " · " + esc(r.privacy) : ""} <a href="${esc(r.url)}" target="_blank">เปิด</a></p>`).join("")
+        : `<p>✓ ${esc(r.platform === "youtube" ? "YouTube" : "Facebook " + (r.kind === "reel" ? "Reels" : "วิดีโอ"))}${r.page || r.channel ? " · " + esc(r.page || r.channel) : ""}${r.publish_at ? " · ตั้งเวลาแล้ว" : ""}${r.privacy ? " · " + esc(r.privacy) : ""}${r.thumbnail ? " · ใส่ปกแล้ว" : ""} <a href="${esc(r.url)}" target="_blank">เปิด</a></p>`
+        + (r.thumbnail_error ? `<p class="fine warnTxt">ใส่ปกไม่สำเร็จ: ${esc(r.thumbnail_error)}${/verif|permission|403/i.test(r.thumbnail_error) ? " (ช่องต้องยืนยันเบอร์โทรที่ youtube.com/verify)" : ""}</p>` : "")).join("")
         || `<p>${esc(job.log.slice(-3).map(l => l.text).join(" "))}</p>`,
       actions: [{ label: "ปิด", primary: true }] });
     status(job.ok ? "โพสต์เสร็จแล้ว" : "โพสต์ไม่ครบ ดูรายละเอียดในหน้าต่าง", !job.ok);
@@ -1669,23 +1793,37 @@ $("voiceBtn").onclick = async () => {
 $("renderBtn").onclick = async () => {
   const real = S.state.realVoice.current;
   const freeName = S.info?.voice === "real" ? "เสียงฟรี" : "เสียงที่ได้ยินในพรีวิวตอนนี้";
+  // a documentary or editorial clip has several sizes; each one is a full render of its own
+  const sizes = MULTI(S.info?.style) ? S.info.formats || [] : [];
+  const picked = JSON.parse(localStorage.getItem("exportSizes") || "null");
+  const sizeBox = sizes.length > 1 ? `<p>ขนาด <span class="fine">(แต่ละขนาดเรนเดอร์แยกกัน เลือกขนาดเดียวเร็วกว่าเกือบครึ่ง)</span></p>
+      <p class="sizePick">${sizes.map(z => `<label><input type="checkbox" data-size="${z}" ${!picked || picked.includes(z) ? "checked" : ""}> ${sizeName(z)} <span class="fine">${z.replace("x", "×")}</span></label>`).join("")}</p>` : "";
   const voice = await ask({
     title: "ส่งออก MP4", icon: "export",
-    body: `<p>ใช้เสียงไหน</p>
+    body: sizeBox + `<p>ใช้เสียงไหน</p>
       <p class="fine"><b>เสียงจริง</b>: เสียง ElevenLabs ${real ? "ที่พากย์ไว้แล้ว" : "(ยังไม่ได้พากย์ หรือบทเปลี่ยนหลังพากย์ กด \"พากย์เสียงจริง\" ก่อน)"}</p>
       <p class="fine"><b>เสียงฟรี</b>: ${freeName} (Gemini หรือ Edge) ไม่ใช้เครดิต ได้ไฟล์ขนาดเต็มเหมือนกัน</p>`,
     actions: [{ label: "ยกเลิก" }, { label: "เสียงฟรี", icon: "wave", value: "free", primary: !real },
               ...(real ? [{ label: "เสียงจริง", icon: "mic", value: "real", primary: true }] : [])],
   });
-  if (voice) runJob("render", `กำลังส่งออก MP4 (${voice === "real" ? "เสียงจริง" : "เสียงฟรี"})…`, "ส่งออกเสร็จแล้ว", { voice });
+  if (!voice) return;
+  let chosen = [];
+  if (sizeBox) {
+    chosen = [...$("dialogBody").querySelectorAll("[data-size]:checked")].map(c => c.dataset.size);
+    if (!chosen.length) return status("ยังไม่ได้เลือกขนาดที่จะส่งออก", true);
+    localStorage.setItem("exportSizes", JSON.stringify(chosen));
+  }
+  const what = chosen.length ? chosen.map(sizeName).join(" + ") : "MP4";
+  runJob("render", `กำลังส่งออก`, `ส่งออก ${what} เสร็จแล้ว (${voice === "real" ? "เสียงจริง" : "เสียงฟรี"})`,
+         { voice, ...(chosen.length ? { sizes: chosen } : {}) });
 };
-$("draftBtn").onclick = () => runJob("draft", "กำลังส่งออกร่าง…", "ส่งออกร่างเสร็จแล้ว");
+$("draftBtn").onclick = () => runJob("draft", "กำลังส่งออกร่าง", "ส่งออกร่างเสร็จแล้ว");
 
 // ------------------------------------------------------------------ export queue
 async function enqueue(slug, kind) {
   try {
     await api(`/api/p/${slug}/${kind}`, { method: "POST" });
-    status(`${slug}: เพิ่ม${kind === "draft" ? "ร่าง" : "การส่งออก"}เข้าคิวแล้ว`);
+    status(`เพิ่ม${kind === "draft" ? "ร่าง" : "การส่งออก"}เข้าคิวแล้ว`, false, slug);
     pollQueue();
   } catch (e) { status(e.message, true); }
 }
@@ -1704,7 +1842,7 @@ async function pollQueue() {
 function drawQueue() {
   const q = S.queue || [];
   $("dialogBody").innerHTML = q.length ? `<div class="hist">${q.map(j => {
-    const last = j.log[j.log.length - 1]?.text || "";
+    const last = j.done ? (j.ok ? "" : j.log.slice(-1)[0]?.text || "") : jobProgress(j, j.kind === "draft" ? "ร่าง" : "ส่งออก");
     const st = j.done ? (j.ok ? '<span class="st ok">เสร็จแล้ว</span>' : '<span class="st bad">ไม่สำเร็จ</span>')
       : j.queued ? `<span class="st">รอคิว${j.ahead ? ` (${j.ahead} งานก่อน)` : ""}</span>` : '<span class="st run">กำลังทำ</span>';
     return `<div class="qitem"><div class="what"><b>${esc(j.slug)}</b> · ${j.kind === "draft" ? "ร่าง" : "ส่งออก"}<small>${esc(last)}</small></div>${st}
@@ -1723,24 +1861,39 @@ $("queueBtn").onclick = async () => {
 };
 setInterval(pollQueue, 2000);
 
+// An export job's progress as one short line: "กำลังส่งออก 9:16 · 42%" instead of the raw tool output
+function jobProgress(job, label) {
+  if (job.queued) return `รอคิว${job.ahead ? ` (มี ${job.ahead} งานก่อนหน้า)` : ""}`;
+  let i = 1, n = 1, size = "", a = 0, b = 0, sawFrame = false, muxing = false;
+  for (const { text } of job.log) {
+    let m;
+    if ((m = /^size (\d+)\/(\d+)\s*(\S*)/.exec(text))) { i = +m[1]; n = +m[2]; size = m[3]; a = b = 0; muxing = false; }
+    else if ((m = /^frame (\d+)\/(\d+)/.exec(text))) { a = +m[1]; b = +m[2]; sawFrame = true; }
+    else if (/^rendered \d+ frames/.test(text)) { a = b = 1; muxing = true; }
+  }
+  const sz = size ? ` ${sizeName(size)}${n > 1 ? ` (${i}/${n})` : ""}` : "";
+  if (!sawFrame && !muxing) return `${label}${sz} · กำลังเตรียม…`;
+  const pct = Math.min(99, Math.floor(((i - 1) + (b ? a / b : 0)) / n * 100));
+  return `${label}${sz} · ${pct}%`;
+}
+
 async function runJob(kind, busyText, doneText, body) {
   try {
     pause();
-    let job = await api(`/api/p/${S.slug}/${kind}`, { method: "POST", ...(body ? { body } : {}) });
+    const clip = S.slug;
+    let job = await api(`/api/p/${clip}/${kind}`, { method: "POST", ...(body ? { body } : {}) });
     $("voiceBtn").disabled = $("renderBtn").disabled = $("draftBtn").disabled = true;
-    status(busyText);
+    status(busyText, false, clip);
     $("statusStop").hidden = false;
     $("statusStop").onclick = () => api(`/api/jobs/${job.id}/stop`, { method: "POST" });
-    let last = "";
     while (!job.done) {
       await new Promise(r => setTimeout(r, 800));
       job = await api(`/api/jobs/${job.id}?since=0`);
-      last = job.log.length ? job.log[job.log.length - 1].text : last;
-      status(job.queued ? `รอคิวส่งออก${job.ahead ? ` (มี ${job.ahead} งานก่อนหน้า)` : ""}` : `${busyText} ${last}`);
+      status(kind === "voice" ? busyText : jobProgress(job, busyText), false, clip);
     }
     $("statusStop").hidden = true;
-    if (!job.ok) status(`${kind === "voice" ? "พากย์" : kind === "draft" ? "ส่งออกร่าง" : "ส่งออก"}ไม่สำเร็จ: ${job.log.slice(-3).map(l => l.text).join(" · ")}`, true);
-    else status(doneText);
+    if (!job.ok) status(`${kind === "voice" ? "พากย์" : kind === "draft" ? "ส่งออกร่าง" : "ส่งออก"}ไม่สำเร็จ: ${job.log.slice(-3).map(l => l.text).join(" · ")}`, true, clip);
+    else status(doneText, false, clip);
     $("draftBtn").disabled = false;
     await loadState(); renderScenes(); await refreshPreview();
     const firstOut = MULTI(S.state.style) ? (S.state.outputs || []).find(o => o.url)?.url : S.state.mp4;
@@ -1966,74 +2119,75 @@ async function sendChat(text) {
   catch (e) { addMsg("error", esc(e.message)); }
 }
 
+// ---- new clip: one form on the start page. Topic, then style and channel; an explainer also picks
+// its size (documentary and editorial clips always come out in both 9:16 and 16:9).
 const PRESETS = [
-  { name: "แนวตั้ง 9:16", use: "TikTok · Reels · Shorts", w: 1080, h: 1920 },
-  { name: "แนวนอน 16:9", use: "YouTube · Facebook", w: 1920, h: 1080 },
-  { name: "สี่เหลี่ยม 1:1", use: "โพสต์ IG · Facebook", w: 1080, h: 1080 },
-  { name: "แนวตั้ง 4:5", use: "ฟีด Instagram", w: 1080, h: 1350 },
-  { name: "แนวตั้ง 3:4", use: "ฟีด · Pinterest", w: 1080, h: 1440 },
-  { name: "แนวนอน 4:3", use: "สไลด์ · จอเก่า", w: 1440, h: 1080 },
+  { name: "9:16", use: "TikTok · Reels · Shorts", w: 1080, h: 1920 },
+  { name: "16:9", use: "YouTube · Facebook", w: 1920, h: 1080 },
+  { name: "1:1", use: "โพสต์ IG · Facebook", w: 1080, h: 1080 },
+  { name: "4:5", use: "ฟีด Instagram", w: 1080, h: 1350 },
+  { name: "3:4", use: "ฟีด · Pinterest", w: 1080, h: 1440 },
+  { name: "4:3", use: "สไลด์ · จอเก่า", w: 1440, h: 1080 },
 ];
 const shapeOf = (w, h, max = 46) => { const k = max / Math.max(w, h); return `<span class="shape" style="width:${Math.round(w * k)}px;height:${Math.round(h * k)}px"></span>`; };
-function renderPresets() {
-  $("presetRow").innerHTML = PRESETS.map((p, k) => `<button type="button" class="preset" data-k="${k}">${shapeOf(p.w, p.h)}<b>${p.name}</b><small>${p.use}<br>${p.w}×${p.h}</small></button>`).join("");
-  for (const b of $("presetRow").children) b.onclick = () => newClipDialog(+b.dataset.k);
+const NEW_STYLES = [
+  ["editorial", "นิตยสาร", "ประวัติศิลปิน/เพลง คอลลาจ ใส่ท่อนฮุกเพลงจริง"],
+  ["documentary", "สารคดี", "ภาพและคลิปจริง ข่าว กีฬา บุคคล"],
+  ["explainer", "อธิบาย", "กราฟิกวาดเคลื่อนไหว เลือกขนาดได้"],
+];
+const NF = { style: localStorage.getItem("newStyle") || "editorial", size: 0, ch: null };  // ch null: the style's default
+function drawNewForm() {
+  const defs = S.chanDefaults || {};
+  $("ncStyle").innerHTML = NEW_STYLES.map(([k, n, d]) =>
+    `<button type="button" data-s="${k}" class="${k === NF.style ? "on" : ""}"><b>${n}</b><small>${d}</small><i class="both">${k === "explainer" ? "ขนาดเดียว" : "9:16 + 16:9"}</i></button>`).join("");
+  for (const b of $("ncStyle").children) b.onclick = () => {
+    NF.style = b.dataset.s; NF.ch = null; NF.typing = false; localStorage.setItem("newStyle", NF.style); drawNewForm();
+  };
+  // channels: every style's default plus every channel a clip has used, the same channel once
+  const seen = new Map();
+  for (const c of [defs[NF.style], ...Object.values(defs), ...(S.projects || []).map(p => p.channel)])
+    if (c && typeof c === "string" && !seen.has(chanKey(c))) seen.set(chanKey(c), c);
+  const ch = NF.ch ?? (defs[NF.style] || "");
+  const custom = NF.ch != null && NF.ch !== "" && !seen.has(chanKey(NF.ch));
+  $("ncChans").innerHTML = [...seen.values()].map(c =>
+      `<button type="button" class="chip${!custom && !NF.typing && chanKey(c) === chanKey(ch) ? " on" : ""}" data-c="${esc(c)}">${esc(c)}${c === defs[NF.style] ? "<small>ค่าเริ่มต้น</small>" : ""}</button>`).join("")
+    + `<button type="button" class="chip${ch === "" && !custom && !NF.typing ? " on" : ""}" data-c="">ไม่ใส่ชื่อช่อง</button>`
+    + `<button type="button" class="chip${custom || NF.typing ? " on" : ""}" data-new="1">${icon("plus")}ช่องอื่น</button>`;
+  for (const b of $("ncChans").children) b.onclick = () => {
+    NF.typing = !!b.dataset.new;
+    if (!NF.typing) NF.ch = b.dataset.c;
+    drawNewForm();
+    if (NF.typing) $("ncCh").focus();
+  };
+  if (custom) NF.typing = true;
+  $("ncCh").hidden = !NF.typing;
+  if (custom) $("ncCh").value = NF.ch;
+  $("ncCh").oninput = () => { NF.ch = $("ncCh").value.trim(); };
+  $("ncSizeBox").hidden = NF.style !== "explainer";
+  $("ncSizes").innerHTML = PRESETS.map((p, k) =>
+    `<button type="button" class="chip size${k === NF.size ? " on" : ""}" data-k="${k}" title="${p.use} · ${p.w}×${p.h}">${shapeOf(p.w, p.h, 16)}${p.name}</button>`).join("");
+  for (const b of $("ncSizes").children) b.onclick = () => { NF.size = +b.dataset.k; drawNewForm(); };
+  if (!$("ncLen").options.length) $("ncLen").innerHTML = `<option value="">ตามค่าเริ่มต้น</option>` + [30, 45, 60, 90, 120, 150, 180].map(v =>
+    `<option value="${v}">${v < 60 ? v + " วินาที" : v % 60 ? `${Math.floor(v / 60)} นาที ${v % 60} วินาที` : `${v / 60} นาที`}</option>`).join("");
 }
-
-async function newClipDialog(k = 0) {
+async function newClipFromForm() {
   if ($("newBtn").disabled) return;
-  if (!$("start").open) await goHome();
-  let w = PRESETS[k].w, h = PRESETS[k].h, style = "explainer";
-  // each style's default channel (settings), shown and editable for this clip
-  const chans = (await api("/api/settings").catch(() => null))?.channels || {};
-  let chEdited = false;
-  const body = `<div class="newDlg">
-    <div class="styleRow">
-      <button type="button" data-s="explainer" class="on"><b>อธิบาย</b><small>กราฟิกวาดเคลื่อนไหว ขนาดเดียว</small></button>
-      <button type="button" data-s="documentary"><b>สารคดี</b><small>ภาพและคลิปจริง ออกทั้ง 9:16 และ 16:9 ไม่เกิน 3 นาที</small></button>
-      <button type="button" data-s="editorial"><b>นิตยสาร</b><small>ประวัติศิลปิน/เพลง คอลลาจกริด ออกทั้ง 9:16 และ 16:9 ใส่ท่อนฮุกเพลงจริง</small></button>
-    </div>
-    <div class="presets">${PRESETS.map((p, i) => `<button type="button" class="preset${i === k ? " on" : ""}" data-k="${i}">${shapeOf(p.w, p.h, 40)}<b>${p.name}</b><small>${p.use}</small></button>`).join("")}</div>
-    <div class="detail">
-      <label>หัวข้อคลิป</label><textarea id="ncTopic" placeholder="เช่น วิธีล้างแคช Chrome, ทำไมเมสซี่ได้บัลลงดอร์ 8 ครั้ง"></textarea>
-      <div class="two sizeOnly"><div><label>กว้าง (px)</label><input id="ncW" type="number" min="320" max="3840"></div><div><label>สูง (px)</label><input id="ncH" type="number" min="320" max="3840"></div></div>
-      <div class="sizeOnly"><label>แนว</label><div class="orient"><button type="button" data-o="p">${icon("portrait")}ตั้ง</button><button type="button" data-o="l">${icon("landscape")}นอน</button></div></div>
-      <div><label>ชื่อช่อง</label><input id="ncCh" maxlength="40" placeholder="ไม่ใส่ชื่อช่อง (ตั้งค่าเริ่มต้นได้ที่ ⚙ ตั้งค่า)"></div>
-      <div><label>ความยาว</label><select id="ncLen"><option value="">ตามค่าเริ่มต้น</option>${[30, 45, 60, 90, 120, 150, 180].map(v => `<option value="${v}">${v < 60 ? v + " วินาที" : v % 60 ? `${Math.floor(v / 60)} นาที ${v % 60} วินาที` : `${v / 60} นาที`}</option>`).join("")}</select></div>
-    </div></div>`;
-  const go = ask({ title: "สร้างคลิปใหม่", icon: "plus", body, actions: [{ label: "ยกเลิก" }, { label: "สร้าง", primary: true, icon: "sparkle", value: true }] });
-  $("dialog").classList.add("wide");
-  const sync = () => {
-    $("ncW").value = w; $("ncH").value = h;
-    for (const b of $("dialogBody").querySelectorAll(".orient button")) b.classList.toggle("on", (b.dataset.o === "p") === (h >= w));
-    for (const b of $("dialogBody").querySelectorAll(".presets .preset")) b.classList.toggle("on", PRESETS[+b.dataset.k].w === w && PRESETS[+b.dataset.k].h === h);
-  };
-  for (const b of $("dialogBody").querySelectorAll(".presets .preset")) b.onclick = () => { w = PRESETS[+b.dataset.k].w; h = PRESETS[+b.dataset.k].h; sync(); };
-  for (const b of $("dialogBody").querySelectorAll(".orient button")) b.onclick = () => { if ((b.dataset.o === "p") !== (h >= w)) [w, h] = [h, w]; sync(); };
-  for (const b of $("dialogBody").querySelectorAll(".styleRow button")) b.onclick = () => {
-    style = b.dataset.s;
-    for (const x of $("dialogBody").querySelectorAll(".styleRow button")) x.classList.toggle("on", x === b);
-    // documentary and editorial go out in both sizes, so they carry no size of their own
-    $("dialogBody").querySelector(".newDlg").classList.toggle("docu", style !== "explainer");
-    if (!chEdited) $("ncCh").value = chans[style] || "";
-  };
-  $("ncCh").value = chans[style] || "";
-  $("ncCh").oninput = () => { chEdited = true; };
-  $("ncW").oninput = () => { w = +$("ncW").value || w; sync(); };
-  $("ncH").oninput = () => { h = +$("ncH").value || h; sync(); };
-  sync();
-  setTimeout(() => $("ncTopic").focus(), 0);
-  // the fields stay in the closed dialog, so they are read after it closes
-  const ok = await go;
-  $("dialog").classList.remove("wide");
-  const topic = $("ncTopic").value.trim(), len = $("ncLen").value, ch = $("ncCh").value.trim();
-  if (!ok) return;
-  if (!topic) return status("ใส่หัวข้อคลิปก่อน", true);
+  const topic = $("ncTopic").value.trim();
+  if (!topic) { $("ncTopic").focus(); return status("ใส่หัวข้อคลิปก่อน", true, ""); }
+  const defs = S.chanDefaults || {}, style = NF.style;
+  const ch = NF.typing ? $("ncCh").value.trim() : (NF.ch ?? (defs[style] || ""));
+  if (NF.typing && !ch) { $("ncCh").focus(); return status("ใส่ชื่อช่อง หรือเลือก \"ไม่ใส่ชื่อช่อง\"", true, ""); }
   // only a channel that differs from the style's default is sent; the engine fills in the default
-  const chTag = ch === (chans[style] || "") ? "" : ch ? ` [ช่อง ${ch}]` : " [ไม่ใส่ชื่อช่อง]";
-  createClip(topic, len, w, h, style, chTag);
+  const chTag = ch === (defs[style] || "") ? "" : ch ? ` [ช่อง ${ch}]` : " [ไม่ใส่ชื่อช่อง]";
+  const p = PRESETS[NF.size];
+  await createClip(topic, $("ncLen").value, p.w, p.h, style, chTag);
 }
-$("newBtn").onclick = () => newClipDialog(0);
+$("newBtn").onclick = newClipFromForm;
+$("ncTopic").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); newClipFromForm(); } });
+async function focusNewClip() {
+  if (!$("start").open) return goHome("ncTopic");
+  $("ncTopic").focus();
+}
 
 async function createClip(topic, len, w, h, style = "explainer", chTag = "") {
   const c = await api("/api/claude");
@@ -2053,7 +2207,7 @@ async function createClip(topic, len, w, h, style = "explainer", chTag = "") {
     // a documentary always goes out in both sizes, so it carries no size of its own
     const size = style === "documentary" ? " [สไตล์ สารคดี]" : style === "editorial" ? " [สไตล์ นิตยสาร]"
       : w === 1080 && h === 1920 ? "" : ` [ขนาด ${w}x${h}]`;
-    const job = await api("/api/chat", { method: "POST", body: { slug: null, text: topic + (len ? ` (ความยาว ${len} วินาที)` : "") + size + chTag } });
+    const job = await api("/api/chat", { method: "POST", body: { slug: null, topic, text: topic + (len ? ` (ความยาว ${len} วินาที)` : "") + size + chTag } });
     $("createStop").hidden = false;
     $("createStop").onclick = () => api(`/api/jobs/${job.id}/stop`, { method: "POST" });
     const done = await followJob(job, log, wait);
@@ -2065,10 +2219,9 @@ async function createClip(topic, len, w, h, style = "explainer", chTag = "") {
     log.appendChild(d);
   } finally { wait.remove(); $("newBtn").disabled = false; $("createStop").hidden = true; }
 }
-renderPresets();
 document.addEventListener("keydown", e => {
   // Ctrl+N opens a browser window in most browsers before the page sees it; Alt+N always works
-  if ((e.ctrlKey || e.metaKey || e.altKey) && keyOf(e) === "n" && !$("dialog").open) { e.preventDefault(); newClipDialog(0); }
+  if ((e.ctrlKey || e.metaKey || e.altKey) && keyOf(e) === "n" && !$("dialog").open) { e.preventDefault(); focusNewClip(); }
 });
 
 // ------------------------------------------------------------------ settings

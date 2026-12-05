@@ -94,22 +94,28 @@
   <button id="queueBtn" class="icon" title="คิวส่งออก"><svg class="ic"><use href="#i-queue"/></svg><span id="queueCount" class="badge warn" hidden></span></button>
   <button id="settingsBtn" class="icon" title="ตั้งค่าบัญชีและคีย์"><svg class="ic"><use href="#i-gear"/></svg></button>
 </header>
-<div id="status" hidden><span id="statusText"></span><button id="statusStop" hidden><svg class="ic"><use href="#i-stop"/></svg>หยุด</button><button id="statusClose" class="icon sm" title="ปิด"><svg class="ic"><use href="#i-x"/></svg></button></div>
 
 <dialog id="start">
   <div class="startHead"><svg class="ic logo"><use href="#i-logo"/></svg><b>Explainer Studio</b>
     <button id="startClose" class="icon sm" title="ปิด (Esc)" hidden><svg class="ic"><use href="#i-x"/></svg></button></div>
   <div class="startBody">
     <div class="newClip">
-      <h2>โปรเจคใหม่</h2>
-      <p class="muted">เลือกขนาด แล้วพิมพ์หัวข้อ Claude จะหาข้อมูล เขียนบท และออกแบบฉากให้ ยังไม่ใช้เครดิตเสียง</p>
-      <div id="presetRow"></div>
-      <button id="newBtn" class="primary"><svg class="ic"><use href="#i-plus"/></svg>สร้างโปรเจคใหม่ <kbd>Alt+N</kbd></button>
+      <h2>สร้างคลิปใหม่</h2>
+      <p class="muted">พิมพ์หัวข้อ เลือกสไตล์กับช่อง Claude จะหาข้อมูล เขียนบท และออกแบบฉากให้ ยังไม่ใช้เครดิตเสียง</p>
+      <div class="nField"><label for="ncTopic">หัวข้อคลิป</label>
+        <textarea id="ncTopic" rows="3" placeholder="เช่น ประวัติ Bob Marley, ทำไมเมสซี่ได้บัลลงดอร์ 8 ครั้ง"></textarea></div>
+      <div class="nField"><label>สไตล์</label><div id="ncStyle" class="nStyle"></div></div>
+      <div class="nField"><label>ช่อง</label><div id="ncChans" class="nChips"></div>
+        <input id="ncCh" maxlength="40" placeholder="ชื่อช่องใหม่ เช่น @BEHIND THE STORY" hidden></div>
+      <div class="nField" id="ncSizeBox"><label>ขนาด</label><div id="ncSizes" class="nChips"></div></div>
+      <div class="nField"><label for="ncLen">ความยาว</label><select id="ncLen"></select></div>
+      <button id="newBtn" class="primary"><svg class="ic"><use href="#i-sparkle"/></svg>สร้างคลิป <kbd>Ctrl+Enter</kbd></button>
       <div class="row"><button id="createStop" hidden><svg class="ic"><use href="#i-stop"/></svg>หยุดสร้าง</button></div>
       <div id="createLog" hidden></div>
     </div>
     <div class="openClip">
-      <div class="openHead"><h2>เปิดโปรเจค</h2><input id="projSearch" placeholder="ค้นหาชื่อโปรเจค" autocomplete="off"></div>
+      <div class="openHead"><h2>คลิปล่าสุด</h2><input id="projSearch" placeholder="ค้นหาชื่อคลิป" autocomplete="off"></div>
+      <div id="projFilter" class="nChips"></div>
       <div id="projectGrid"></div>
     </div>
   </div>
@@ -218,6 +224,17 @@
           <div id="playhead"><span class="cap"></span></div>
         </div>
       </div>
+    </div>
+    <!-- what the studio is doing and what it did: newest at the bottom; a progress line is
+         updated in place until its job ends -->
+    <div id="log">
+      <div id="logHead">
+        <span class="logTitle" title="ลากขึ้นลงเพื่อย่อขยาย · ดับเบิลคลิกเพื่อพับ/เปิด">บันทึกการทำงาน</span>
+        <span id="logNow" class="logNow"></span>
+        <button id="statusStop" hidden><svg class="ic"><use href="#i-stop"/></svg>หยุด</button>
+        <button id="logClear" class="icon sm" title="ล้างบันทึก"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <ol id="logList"></ol>
     </div>
   </section>
 </main>

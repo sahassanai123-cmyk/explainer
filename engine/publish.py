@@ -487,7 +487,7 @@ def facebook_upload(video, title="", desc="", page_id=None, reel=False, publish_
 
 def batch(spec_path):
     """spec: {"project": dir, "title", "desc", "tags": [...], "publish_at": ISO|null,
-    "targets": [{"platform": "youtube", "file", "privacy", "channel"} | {"platform": "facebook", "file", "page", "reel"}]}.
+    "targets": [{"platform": "youtube", "file", "privacy", "channel", "thumb"} | {"platform": "facebook", "file", "page", "reel"}]}.
     Posts each target in turn, prints "RESULT <json>" per target, and records every result in the
     project's studio.json "posts". One failure does not stop the others."""
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
@@ -505,8 +505,8 @@ def batch(spec_path):
         try:
             if t["platform"] == "youtube":
                 r = youtube_upload(t["file"], spec.get("title", ""), spec.get("desc", ""), spec.get("tags") or [],
-                                   t.get("privacy", "private"), spec.get("publish_at"), progress=progress,
-                                   channel=t.get("channel"))
+                                   t.get("privacy", "private"), spec.get("publish_at"), thumb=t.get("thumb"),
+                                   progress=progress, channel=t.get("channel"))
             else:
                 r = facebook_upload(t["file"], spec.get("fb_title", spec.get("title", "")), spec.get("fb_desc") or spec.get("desc", ""),
                                     t.get("page"), bool(t.get("reel")), spec.get("publish_at"), progress=progress)

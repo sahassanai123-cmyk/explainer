@@ -225,6 +225,63 @@ def make_thumbs(slug):
     return {"count": len(times), "version": int(time.time() * 1000)}
 
 
+def cover_path(project, name, size):
+    return project / (f"{name}-cover-{size}.jpg" if size else f"{name}-cover.jpg")
+
+
+def covers(slug):
+    """The clip's cover images on disk, one per size: [{"size", "url"}]."""
+    project = project_dir(slug)
+    script = read_json(project / "script.json")
+    name = script.get("name") or slug
+    out = []
+    for size in doc_sizes(script) or [None]:
+        f = cover_path(project, name, size)
+        if f.is_file():
+            out.append({"size": size or "", "url": f"/files/{slug}/{f.name}?v={int(f.stat().st_mtime)}"})
+    return out
+
+
+def make_cover(slug, t=None):
+    """The clip's cover, one JPG per size: a still of the template at time t (seconds on the
+    preview timeline). Unset, the last time chosen, else late in the name card (the "title"
+    scene: QUEEN / FREDDIE / 1946 - 1991) when its animation has settled, else the first
+    scene. A 16:9 cover is 1280x720, YouTube's thumbnail size."""
+    project = project_dir(slug)
+    script = read_json(project / "script.json")
+    name = script.get("name") or slug
+    prep = PREPARED.get(slug) or {"tl": None}
+    if not prep["tl"]:
+        refresh(slug)
+        prep = PREPARED[slug]
+    lines = json.loads(Path(prep["tl"]).read_text(encoding="utf-8"))["lines"]
+    st = read_json(project / "studio.json", {})
+    if t is None:
+        t = st.get("cover_t")
+    if t is None or t == "auto":
+        kinds = [(l.get("scene") or {}).get("type") for l in script.get("lines", [])]
+        i = kinds.index("title") if "title" in kinds else 0
+        a, b = lines[i]["start"], lines[i]["end"]
+        t = a + (b - a) * (0.85 if "title" in kinds else 0.5)
+    total = lines[-1]["end"] if lines else 0
+    t = round(min(max(float(t), 0), max(total - 0.05, 0)), 2)
+    build = build_dir(project)
+    for size in doc_sizes(script) or [None]:
+        code, out = run("node", "render.mjs", str(project), "--stills", f"{t:g}", "--timeline", str(prep["tl"]),
+                        *(["--format", size] if size else []))
+        still = build / f"still_{t:g}.png"
+        if code or not still.is_file():
+            raise RuntimeError(out[-400:] or "สร้างปกไม่สำเร็จ")
+        w, h = map(int, size.split("x")) if size else (0, 0)
+        scale = ["-vf", "scale=1280:720"] if w > h and w > 1280 else []
+        code, out = run("ffmpeg", "-y", "-v", "error", "-i", str(still), *scale, "-q:v", "3", str(cover_path(project, name, size)))
+        if code:
+            raise RuntimeError(out[-400:])
+    st["cover_t"] = t
+    write_json(project / "studio.json", st)
+    return {"t": t, "covers": covers(slug)}
+
+
 SPEAK = STUDIO / ".cache" / "speak"
 
 
@@ -302,7 +359,8 @@ def publish_info(slug):
     channel = script[own] if own in script else channel_defaults().get(style)
     return {"style": style, "channel": channel or "", "files": files,
             "youtube": safe(publish.youtube_status), "facebook": safe(publish.facebook_status),
-            "prefs": prefs, "draft": st.get("post_draft"), "posts": st.get("posts", [])[-10:]}
+            "prefs": prefs, "draft": st.get("post_draft"), "posts": st.get("posts", [])[-10:],
+            "covers": covers(slug), "cover_t": st.get("cover_t")}
 
 
 def save_publish_prefs(style, prefs):
@@ -321,7 +379,15 @@ def start_publish(slug, data):
         f = project / Path(t["file"]).name
         if not f.is_file():
             raise RuntimeError(f"ไม่พบไฟล์ {t['file']}")
-        targets.append({**t, "file": str(f)})
+        t = {**t, "file": str(f)}
+        if t.pop("thumb", False):
+            # the cover in the video's own size (name-1080x1920.mp4 -> name-cover-1080x1920.jpg)
+            name = script.get("name") or slug
+            size = f.stem[len(name) + 1:] if f.stem.startswith(name + "-") else None
+            cover = cover_path(project, name, size)
+            if cover.is_file():
+                t["thumb"] = str(cover)
+        targets.append(t)
     if not targets:
         raise RuntimeError("ยังไม่ได้เลือกที่จะโพสต์")
     spec = {"project": str(project), "title": data.get("title", ""), "desc": data.get("desc", ""),
@@ -984,7 +1050,9 @@ def system_prompt(project):
         project=project, skill=SKILL, engine=ENGINE, studio=STUDIO, root=projects_root())
 
 
-def start_chat(slug, text):
+def start_chat(slug, text, topic=None):
+    """A message to Claude about one clip, or (no slug) a new clip about `topic`: the topic the user
+    typed is kept in the new project's studio.json, where the start page shows it as the clip's name."""
     exe = claude_exe()
     if slug:
         project = project_dir(slug)
@@ -994,6 +1062,7 @@ def start_chat(slug, text):
     else:
         cwd, studio, session = projects_root(), None, None
         text = ("[สร้างคลิปใหม่] " + text)
+        before = {d.name for d in projects_root().iterdir() if d.is_dir()}
     cmd = [exe, "-p", "--output-format", "stream-json", "--verbose",
            "--permission-mode", "acceptEdits",
            "--allowedTools", "Read,Edit,Write,Glob,Grep,WebSearch,WebFetch,"
@@ -1039,14 +1108,22 @@ def start_chat(slug, text):
             st = read_json(proj / "studio.json", {})
             st["claude_session"] = sid
             write_json(proj / "studio.json", st)
-        elif job.result and sid:
+        elif not slug:
+            # the new project: the one Claude named, else (it stopped early, say at a usage limit)
+            # the one folder it made, so the topic sticks and a later chat there resumes the session
+            made = [d.name for d in projects_root().iterdir() if d.is_dir() and d.name not in before]
+            name = job.result["project"] if job.result else made[0] if len(made) == 1 else None
             try:
-                proj = project_dir(job.result["project"])
-                st = read_json(proj / "studio.json", {})
-                st["claude_session"] = sid
-                write_json(proj / "studio.json", st)
+                proj = project_dir(name) if name else None
             except LookupError:
-                pass
+                proj = None
+            if proj:
+                st = read_json(proj / "studio.json", {})
+                if sid:
+                    st["claude_session"] = sid
+                if topic and not st.get("topic"):
+                    st["topic"] = topic.strip()[:200]
+                write_json(proj / "studio.json", st)
         job.done = True
 
     threading.Thread(target=work, daemon=True).start()
@@ -1124,6 +1201,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(project.joinpath(*parts[2:]), project)
             if url.path == "/api/projects":
                 return self.send(200, list_projects())
+            if url.path == "/api/channels":
+                return self.send(200, channel_defaults())
             if url.path == "/api/claude":
                 return self.send(200, claude_status())
             if url.path == "/api/settings":
@@ -1213,7 +1292,7 @@ class Handler(BaseHTTPRequestHandler):
                 slug = data.get("slug")
                 if busy(slug, "chat"):
                     return self.send(409, {"error": "Claude กำลังทำงานอยู่"})
-                return self.send(200, start_chat(slug, data["text"]).view(0))
+                return self.send(200, start_chat(slug, data["text"], data.get("topic")).view(0))
             if parts[:2] == ["api", "p"]:
                 slug, what = parts[2], parts[3]
                 project = project_dir(slug)
@@ -1262,6 +1341,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, preview_sfx(slug, data["events"], data["total"]))
                 if what == "thumbs":
                     return self.send(200, make_thumbs(slug))
+                if what == "cover":
+                    return self.send(200, make_cover(slug, data.get("t")))
                 if what == "lines":
                     save_lines(slug, data["edits"])
                     return self.send(200, {"ok": True})
@@ -1294,6 +1375,9 @@ class Handler(BaseHTTPRequestHandler):
                         if voice == "free":
                             refresh(slug)  # the preview voice must match the script as it is now
                         cmd = [PY, "make.py", str(project), *(["--free-voice"] if voice == "free" else [])]
+                        sizes = [z for z in data.get("sizes") or [] if isinstance(z, str) and re.fullmatch(r"\d+x\d+", z)]
+                        if sizes:
+                            cmd += ["--sizes", ",".join(sizes)]
                     elif what == "draft":
                         if slug not in PREPARED:
                             refresh(slug)
@@ -1318,6 +1402,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def list_projects():
     out = []
+    defaults = channel_defaults()
     for p in projects_root().iterdir():
         s = read_json(p / "script.json")
         if not s:
@@ -1326,10 +1411,22 @@ def list_projects():
         stills = sorted((f for f in p.glob("build/still_*.png") if re.fullmatch(r"still_[\d.]+", f.stem)),
                         key=lambda f: float(f.stem[6:] or 0))
         tl = read_json(p / "build" / "timeline.json") or read_json(p / "build" / "preview" / "timeline.json") or {}
-        out.append({"slug": p.name, "name": s.get("name") or p.name, "lines": len(s.get("lines", [])),
+        name = s.get("name") or p.name
+        style = s.get("style") or "explainer"
+        own = "channel_name" if style == "explainer" else "channel_handle"
+        st = read_json(p / "studio.json", {})
+        # the card's picture: the clip's cover (portrait first), else the first scene's still
+        cover = next((f for f in (cover_path(p, name, z) for z in (doc_sizes(s) or [None])) if f.is_file()), None)
+        thumb = (f"/files/{p.name}/{cover.name}?v={int(cover.stat().st_mtime)}" if cover
+                 else f"/files/{p.name}/build/{stills[0].name}" if stills else None)
+        posted = sorted({x.get("platform") for x in st.get("posts", []) if x.get("url") and not x.get("error")} - {None})
+        out.append({"slug": p.name, "name": name, "lines": len(s.get("lines", [])), "style": style,
+                    "channel": s[own] if own in s else defaults.get(style) or "",
                     "modified": (p / "script.json").stat().st_mtime, "seconds": tl.get("total"),
-                    "title": next((l.get("caption") for l in s.get("lines", []) if l.get("caption")), ""),
-                    "thumb": f"/files/{p.name}/build/{stills[0].name}" if stills else None,
+                    "topic": st.get("topic") or "",
+                    "title": (st.get("post_draft") or {}).get("title") or "",
+                    "hook": re.sub(r"[\[\]]", "", next((l.get("caption") for l in s.get("lines", []) if l.get("caption")), "")),
+                    "thumb": thumb, "posted": posted,
                     "mp4": any(f for f in p.glob("*.mp4") if not f.stem.endswith("-draft"))})
     return sorted(out, key=lambda x: -x["modified"])
 

@@ -269,7 +269,7 @@ Every video, 6–8 lines in total:
 ## Story episodes (animated short films)
 
 For a story ("ทำหนังสั้น", "แอนิเมชันเป็นตอน"), every line is a `story` shot instead of an
-explainer scene. Example project: `Desktop/Explainer/zombie-kmutnb-ep1`.
+explainer scene. Example project: `<output_dir>/zombie-kmutnb-ep1`.
 
 - **Cast and voices.** `script.json` gets a top-level `cast`: `{ "<id>": { "name": "เต้",
   "elevenlabs": { "voice_id": "..." } } }`, plus one entry with `"narrator": true`. Each line has
