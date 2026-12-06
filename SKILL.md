@@ -19,7 +19,7 @@ Everything lives in this skill folder:
 ## Explainer Studio (studio/)
 
 The user can also work in a local app: `Explainer Studio.bat` on the Desktop runs
-`studio/server.py` (http://127.0.0.1:8790/). It shows script.txt's lines as editable cards, the
+`studio/server.py` (http://127.0.0.1:8797/). It shows script.txt's lines as editable cards, the
 real template as a live preview (free edge-tts voice until the real voice is made), a timeline,
 layout/name/fact checks, and a chat that runs Claude Code in the project folder with
 `studio/claude_prompt.md` as extra instructions. The app keeps `studio.json` in each project
@@ -618,7 +618,7 @@ Scene types: `clip` (a video) or `photo` (a still). Fields:
 |---|---|
 | `media`, `start`, `end`, `moment` | the footage and which seconds (as in documentaries; a clip holds its last frame, `"loop": true` loops it) |
 | `speed` | 0.25–3: `0.4`–`0.6` slow motion on the key action, `1.5`–`2` to rush through a walk-up |
-| `mark` | a circle or arrow on the subject: `x`, `y` (0–1 of the picture), `r` (radius, fraction of its width, default 0.11), `cue` or `at` (default: the line's start), `until` (cue), `path: [[seconds into the line, x, y], …]` to follow a moving subject, `style` to override. **Line 1 must have one from frame 0** (`check.py` errors). Read stills of the line and move the points until it sits on the subject the whole time |
+| `mark` | a circle or arrow on the subject: `x`, `y` (0–1 of the picture), `r` (radius, fraction of its width, default 0.11), `cue` or `at` (default: the line's start), `until` (cue), `path: [[seconds into the line, x, y], …]` to follow a moving subject, `style` to override. **Line 1 must have one from frame 0** (`check.py` errors). **Measure, never guess:** `media.py frames <project> <clip> --from <start> --to <end> --fps 1 --grid` draws a 0–1 grid on each second (with `speed`, one second of the line covers `speed` seconds of the file); Read it, write the path, then check stills |
 | `punch` | a fast zoom-in on the action with a jolt and an impact sound: `cue`/`at`, `zoom` (1.3–1.7), `x`, `y` (the point to zoom into), optional `out` (cue to zoom back); one or a list |
 | `freeze` | `{cue}`: the picture stops on that word with a white flash and a low boom |
 | `hl` | words of `say` whose caption turns yellow (names, the key verb): one or two per line |

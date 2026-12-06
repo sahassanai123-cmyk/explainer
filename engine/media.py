@@ -22,7 +22,9 @@ Where every file came from is kept in <project>/media/sources.json.
     python media.py cutout  <project> <media/file>           person cut out of the background (PNG)
     python media.py sheet   <project> <files...>             numbered contact sheet to look at
     python media.py use     <project> <media/cand/file> <scene#> [--as <name>]
-    python media.py frames  <project> <media/clip.mp4>        2 frames a second, stamped: find the scene's "moment"
+    python media.py frames  <project> <media/clip.mp4> [--from s] [--to s] [--fps n] [--grid]
+                                                             2 frames a second, stamped: find the scene's "moment";
+                                                             --grid: bigger, with a 0-1 grid to place a viral "mark"
     python media.py credits <project>                       fill in older clips' on-screen credit (YouTube channel)
     python media.py analyze <project> [media/file ...]       close-up or wide shot, and where the person is
                                                              (default: every picture and clip in media/)
@@ -329,31 +331,41 @@ def yt_channel(url):
     return yt_meta(url)["channel"]
 
 
-def frames(project, rel, fps=2):
+def frames(project, rel, fps=2, start=None, end=None, grid=False):
     """A clip's frames as one sheet, each stamped with its second in the file, for finding the
-    moment (the goal, the save) a scene must show: set it as the scene's "moment"."""
+    moment (the goal, the save) a scene must show: set it as the scene's "moment".
+    start/end: only that part; grid: bigger frames with a 0-1 grid, to read a viral "mark"'s x, y."""
     project = Path(project)
     src = project / rel
     tmp = project / "media" / "cand" / f"frames-{src.stem}"
     tmp.mkdir(parents=True, exist_ok=True)
     for old in tmp.glob("*.jpg"):
         old.unlink()
-    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vf", f"fps={fps},scale=320:-2", str(tmp / "%04d.jpg")],
-                       capture_output=True, text=True)
+    t0 = float(start or 0)
+    cut = (["-ss", str(t0)] if start is not None else []) + (["-to", str(end)] if end is not None else [])
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", *cut, "-i", str(src), "-vf", f"fps={fps},scale={480 if grid else 320}:-2",
+                        str(tmp / "%04d.jpg")], capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(r.stderr.strip()[-400:] or "ffmpeg failed")
     shots = sorted(tmp.glob("*.jpg"))
     if not shots:
         raise RuntimeError("no frames")
-    per = 6
+    per = 4 if grid else 6
     w, h = Image.open(shots[0]).size
     sheet = Image.new("RGB", (per * w, -(-len(shots) // per) * (h + 22)), (20, 20, 20))
     d = ImageDraw.Draw(sheet)
     for k, f in enumerate(shots):
         x, y = (k % per) * w, (k // per) * (h + 22)
         sheet.paste(Image.open(f), (x, y))
-        d.text((x + 4, y + h + 4), f"{k / fps:.1f}s", fill=(255, 210, 63))
-    out = project / "media" / "cand" / f"frames-{src.stem}.png"
+        if grid:  # tenths of the picture: x across, y down, as a "mark" takes them
+            for g in range(1, 10):
+                col = (255, 255, 0) if g == 5 else (255, 255, 255)
+                d.line([(x + w * g / 10, y), (x + w * g / 10, y + h)], fill=col, width=1)
+                d.line([(x, y + h * g / 10), (x + w, y + h * g / 10)], fill=col, width=1)
+                d.text((x + w * g / 10 + 2, y + 2), f".{g}", fill=(255, 255, 0))
+                d.text((x + 2, y + h * g / 10 + 2), f".{g}", fill=(0, 255, 255))
+        d.text((x + 4, y + h + 4), f"{t0 + k / fps:.1f}s", fill=(255, 210, 63))
+    out = project / "media" / "cand" / f"frames-{src.stem}{'-grid' if grid else ''}{f'-{t0:g}' if start is not None else ''}.png"
     sheet.save(out)
     shutil.rmtree(tmp, ignore_errors=True)
     return {"sheet": str(out), "seconds": round(len(shots) / fps, 1)}
@@ -547,8 +559,9 @@ def main(argv=None):
         return default
     try:
         n = int(opt("--n", 0)) or None
-        views, cc = "--views" in argv, "--cc" in argv
-        argv = [a for a in argv if a not in ("--views", "--cc")]
+        views, cc, grid = "--views" in argv, "--cc" in argv, "--grid" in argv
+        argv = [a for a in argv if a not in ("--views", "--cc", "--grid")]
+        opt_from, opt_to, opt_fps = opt("--from"), opt("--to"), opt("--fps")
         page, as_name = opt("--page"), opt("--as")
         opt_title, opt_hook = opt("--title"), opt("--hook")
         cmd, project, *rest = argv
@@ -576,7 +589,7 @@ def main(argv=None):
         elif cmd == "use":
             out = use(project, rest[0], rest[1], as_name)
         elif cmd == "frames":
-            out = frames(project, rest[0])
+            out = frames(project, rest[0], float(opt_fps or (1 if grid else 2)), opt_from, opt_to, grid)
         elif cmd == "credits":
             out = credits(project)
         elif cmd == "analyze":
