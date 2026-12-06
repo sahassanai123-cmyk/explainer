@@ -112,6 +112,7 @@ const PRESETS = [
 ];
 const shapeOf = (w, h, max = 46) => { const k = max / Math.max(w, h); return `<span class="shape" style="width:${Math.round(w * k)}px;height:${Math.round(h * k)}px"></span>`; };
 const NEW_STYLES = [
+  ["viral", "ไวรัล", "ใส่หมวด เช่น สัตว์ แมว ตลก Claude หาเรื่องไวรัลแล้วตัดคลิปจริง 60 วิ"],
   ["editorial", "นิตยสาร", "ประวัติศิลปิน/เพลง คอลลาจ ใส่ท่อนฮุกเพลงจริง"],
   ["documentary", "สารคดี", "ภาพและคลิปจริง ข่าว กีฬา บุคคล"],
   ["explainer", "อธิบาย", "กราฟิกวาดเคลื่อนไหว เลือกขนาดได้"],
@@ -120,7 +121,7 @@ const NF = { style: localStorage.getItem("newStyle") || "editorial", size: 0, ch
 function drawNewForm() {
   const defs = S.chanDefaults || {};
   $("ncStyle").innerHTML = NEW_STYLES.map(([k, n, d]) =>
-    `<button type="button" data-s="${k}" class="${k === NF.style ? "on" : ""}"><b>${n}</b><small>${d}</small><i class="both">${k === "explainer" ? "ขนาดเดียว" : "9:16 + 16:9"}</i></button>`).join("");
+    `<button type="button" data-s="${k}" class="${k === NF.style ? "on" : ""}"><b>${n}</b><small>${d}</small><i class="both">${k === "explainer" ? "ขนาดเดียว" : k === "viral" ? "9:16" : "9:16 + 16:9"}</i></button>`).join("");
   for (const b of $("ncStyle").children) b.onclick = () => {
     NF.style = b.dataset.s; NF.ch = null; NF.typing = false; localStorage.setItem("newStyle", NF.style); drawNewForm();
   };
@@ -186,7 +187,7 @@ async function createClip(topic, len, w, h, style = "explainer", chTag = "") {
   $("newBtn").disabled = true;
   try {
     // a documentary always goes out in both sizes, so it carries no size of its own
-    const size = style === "documentary" ? " [สไตล์ สารคดี]" : style === "editorial" ? " [สไตล์ นิตยสาร]"
+    const size = style === "documentary" ? " [สไตล์ สารคดี]" : style === "editorial" ? " [สไตล์ นิตยสาร]" : style === "viral" ? " [สไตล์ ไวรัล]"
       : w === 1080 && h === 1920 ? "" : ` [ขนาด ${w}x${h}]`;
     const job = await api("/api/chat", { method: "POST", body: { slug: null, topic, text: topic + (len ? ` (ความยาว ${len} วินาที)` : "") + size + chTag } });
     $("createStop").hidden = false;

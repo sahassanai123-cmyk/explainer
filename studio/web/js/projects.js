@@ -24,7 +24,7 @@ $("projSearch").oninput = () => drawProjects();
 
 // ---- the recent clips: two-column cards (cover, style, channel, title, what is done), grouped by day,
 // filtered by channel and by the search box
-const STYLE_NAME = { explainer: "อธิบาย", documentary: "สารคดี", editorial: "นิตยสาร" };
+const STYLE_NAME = { explainer: "อธิบาย", documentary: "สารคดี", editorial: "นิตยสาร", viral: "ไวรัล" };
 const chanKey = c => String(c || "").toLowerCase().replace(/[^a-z0-9฀-๿]/g, "");
 S.projFilter = "";
 async function renameClip(slug) {

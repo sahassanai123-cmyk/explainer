@@ -1,6 +1,6 @@
 ---
 name: explainer
-description: Make a short Thai explainer video (dark motion-graphics style, a real-photo documentary, or an editorial magazine-collage music-history clip with real song hooks; ElevenLabs voice, synced kinetic captions and sound effects) from just a topic. Use for "/explainer <topic>", "ทำคลิปอธิบาย ...", artist or song history clips, or when the user asks to change the saved video defaults (font, length, voice, colours, ending).
+description: Make a short Thai explainer video (dark motion-graphics style, a real-photo documentary, an editorial magazine-collage music-history clip with real song hooks, or a 60-second viral-footage story that finds a viral clip by category and edits its real footage; ElevenLabs voice, synced kinetic captions and sound effects) from just a topic. Use for "/explainer <topic>", "ทำคลิปอธิบาย ...", artist or song history clips, viral animal/funny/kindness clip stories ("ทำคลิปไวรัล"), or when the user asks to change the saved video defaults (font, length, voice, colours, ending).
 ---
 
 # /explainer
@@ -545,6 +545,99 @@ Never put playful sounds on a sad line: a scene about a death is `dark`, even in
 
 Cuts are a red-and-black panel wipe with a whoosh (soft in a `dark` scene). Thai inside a Latin display line is set in Kanit
 Black automatically. Check every scene with `python studio/snap.py <project> <n...>`.
+
+## Viral footage stories (real viral clips, about 60 s)
+
+A fourth style: one real viral story (an animal moment, a rescue, a strange place, a kind act) told
+over its own footage, 9:16, 55–60 s. Template: `engine/viral.html`. Use it when the user asks for
+this kind of clip, names a category ("ทำคลิปไวรัล หมวดสัตว์"), or a Studio message carries
+`[สไตล์ ไวรัล]`. Inspiration: viral-clip story channels; never copy another channel's name,
+logo, graphics or edit, and never re-use another creator's already-edited version of a story.
+
+**Copyright, said plainly to the user every time.** The footage belongs to whoever filmed it or to
+the agency that licenses it (ViralHog, Jukin, Storyful, Newsflare, Latest Sightings…). Those
+agencies run Content ID: a video built on their clip may be claimed (revenue goes to them) or
+blocked. Prefer clips marked Creative Commons (`media.py yt --cc`), but a CC mark on a re-upload
+proves nothing: only the original filmer's upload counts. Every scene shows "ที่มา: <channel>".
+`check.py` lists the sources that are not CC. Tell the user which agency owns the clip before the
+review stop, so they choose knowingly.
+
+**1. Find the story (offer 3).**
+- `python engine/media.py stories <project> <category> [--cc]` (categories: animals, cats, dogs,
+  funny, places, kindness, nature, or any words): most-viewed YouTube videos for the category.
+  Also web-search for viral stories in that category (Reddit threads, news "video goes viral").
+  Reddit's API refuses scripts here: find Reddit stories through web search only.
+- Skip compilations ("Top 10…", "Part 37") and other channels' story edits: a story is **one
+  event** with its **original footage**, at least ~20 s of it, 720p or better.
+- Check every story against news reports (who, where, when, what happened after). Never invent a
+  name, place, year or ending; leave out what no source confirms.
+- Offer the user **3** stories in Thai: one line each with the hook, the footage source and
+  length, and how sure the facts are. Wait for their pick.
+
+**2. Get the footage.** `media.py clip <project> <url> <start> <end>` (cut the whole usable part,
+the credit and licence are recorded), then look at it second by second:
+`media.py frames <project> <clip>` (or an ffmpeg 1-fps sheet of the part that matters) and **Read
+it**. Note the second of each beat: the setup, the key action (the punch, the jump, the save),
+the reaction, the ending. A second angle or the uploader's own slow-motion replay is worth
+cutting too: replays are where the slow-motion shots come from.
+
+**3. Script.** 12–16 lines, about `(58 - 1.5) * chars_per_sec` spoken characters (≈ 700 with
+Roger). **One line = one shot of 2–5 s**; the picture changes every line.
+- Line 1 (the hook, 0.00 s): the key moment itself, or the tension right before it, with a `mark`
+  on the subject from the first frame. Never open on the build-up.
+- Then back to the start of the story, the build-up, the key action (slowed down, punched in,
+  frozen on the word that lands), the reaction, what happened after (from the news), and the
+  ending: one line asking the viewer something about the story, then the like.
+- Write as the storyteller in `writing.md`: short spoken Thai, no English letters in `say`.
+- **No footage twice**: each line shows seconds of the clip no other line shows (`check.py`
+  warns). Plan the seconds before writing: a line of 4 s at speed 1 uses 4 s of footage; at 0.5 it
+  uses 2 s.
+
+**script.json**
+
+```json
+{
+  "name": "kangaroo-punch", "style": "viral", "music": "tense", "mark_style": "red-arrow",
+  "keep_words": ["เกร็ก ทองกินส์"],
+  "lines": [
+    { "say": "จิงโจ้ตัวนี้ กำลังล็อกคอหมา ไม่ยอมปล่อย",
+      "scene": { "type": "clip", "media": "media/clip-xyz-0.mp4", "start": 23.5,
+                 "mark": { "path": [[0, 0.47, 0.62], [3, 0.3, 0.62]] }, "hl": ["ล็อกคอหมา"] } },
+    { "say": "แล้วเขาก็ต่อยเข้าหน้าจิงโจ้เต็มๆ",
+      "scene": { "type": "clip", "media": "media/clip-xyz-0.mp4", "start": 32, "speed": 0.4,
+                 "punch": { "cue": "ต่อย", "zoom": 1.6, "x": 0.5, "y": 0.45 }, "freeze": { "cue": "เต็มๆ" } } },
+    { "say": "ถ้าเป็นคุณ จะกล้าช่วยแบบเขามั้ย กดไลก์ไว้ แล้วไปดูเรื่องต่อไปกัน",
+      "scene": { "type": "clip", "media": "media/clip-xyz-0.mp4", "start": 64.5, "like": { "cue": "กดไลก์" } } }
+  ]
+}
+```
+
+Scene types: `clip` (a video) or `photo` (a still). Fields:
+
+| field | what it does |
+|---|---|
+| `media`, `start`, `end`, `moment` | the footage and which seconds (as in documentaries; a clip holds its last frame, `"loop": true` loops it) |
+| `speed` | 0.25–3: `0.4`–`0.6` slow motion on the key action, `1.5`–`2` to rush through a walk-up |
+| `mark` | a circle or arrow on the subject: `x`, `y` (0–1 of the picture), `r` (radius, fraction of its width, default 0.11), `cue` or `at` (default: the line's start), `until` (cue), `path: [[seconds into the line, x, y], …]` to follow a moving subject, `style` to override. **Line 1 must have one from frame 0** (`check.py` errors). Read stills of the line and move the points until it sits on the subject the whole time |
+| `punch` | a fast zoom-in on the action with a jolt and an impact sound: `cue`/`at`, `zoom` (1.3–1.7), `x`, `y` (the point to zoom into), optional `out` (cue to zoom back); one or a list |
+| `freeze` | `{cue}`: the picture stops on that word with a white flash and a low boom |
+| `hl` | words of `say` whose caption turns yellow (names, the key verb): one or two per line |
+| `sfx` | extra beats: `[{kind, cue, gain}]` (`growl`, `hit`, `bang`, `ding`, `whoosh`…) |
+| `fit` | `"cover"` fills the screen (for a vertical clip or a close-up); wide clips otherwise run full width across the middle over a blurred copy |
+| `like` | on the last line: `{cue, text}`: a like button pops in, a hand taps it, it fills and sparks |
+
+Script-level: `"music"`: `warm` (kindness, cute), `playful` (funny), `tense` (danger, a chase),
+`epic` (a rescue, a fight back) or `none`: composed by `engine/music.py`, nobody's copyright,
+ducked under the voice. `"mark_style"`: `neon-circle`, `red-arrow`, `yellow-circle`, `cyan-ring`,
+`pink-arrow`; **use a different one from the last viral clip** (left out, one is picked from the
+name). Captions come from `say` by themselves (1–2 words at a time, white, black outline, low on
+the picture): no `caption` field. The `@handle` pill comes from `profile.channels.viral`.
+
+**4. Review stop** as usual (step 4 of "Making a video"): `script.txt`, stills of every scene
+(`python studio/snap.py <project> all`, Read them: the mark on the subject, the action in frame,
+captions readable), the footage owner and licence, the estimated length and credits. A free draft:
+`python studio/voice.py <project>` then `python engine/make.py <project> --free-voice --draft`.
+Then the real voice and `make.py` as usual; the output is `<name>.mp4` (9:16 only).
 
 ## Troubleshooting
 

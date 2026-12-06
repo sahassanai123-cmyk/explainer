@@ -554,6 +554,7 @@ dialog::backdrop { background: rgba(8, 9, 11, .62); }
 .sTag { flex: none; font-size: 11px; font-weight: 500; border-radius: 4px; padding: 0 6px; background: var(--hover); color: var(--text); }
 .sTag.editorial { background: rgba(167, 112, 230, .18); color: #cfa9ff; }
 .sTag.documentary { background: rgba(77, 163, 255, .16); color: #9ccbff; }
+.sTag.viral { background: rgba(255, 92, 92, .16); color: #ff9e9e; }
 .sTag.explainer { background: rgba(62, 207, 142, .15); color: #8fe5bd; }
 .pTitle { font-weight: 500; font-size: 14.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pSlug { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

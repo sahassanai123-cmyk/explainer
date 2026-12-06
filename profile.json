@@ -20,10 +20,11 @@
   "ending_note": "ปิดท้ายด้วยการชวนกดติดตามเพื่อดูทิปต่อไป",
   "channel_name": null,
   "channels": {
-    "_note": "The channel each style shows by default (explainer: top-left tag; documentary and editorial: @handle pill). A video's own script.json channel_name / channel_handle wins.",
+    "_note": "The channel each style shows by default (explainer: top-left tag; documentary, editorial and viral: @handle pill). A video's own script.json channel_name / channel_handle wins.",
     "explainer": null,
     "documentary": "@BEHIND THE PITCH",
-    "editorial": "@BEHIND THE SOUND"
+    "editorial": "@BEHIND THE SOUND",
+    "viral": null
   },
   "documentary": {
     "duration_sec": 150,
@@ -234,5 +235,8 @@
     "ชาเคอร์": "ชาคัวร์",
     "มาร์ลีย์": "มาร์เลย์",
     "บาร์โคล่า": "บาโคล่า"
+  },
+  "viral": {
+    "duration_sec": 58
   }
 }
