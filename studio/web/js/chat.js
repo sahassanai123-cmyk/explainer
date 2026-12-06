@@ -112,7 +112,7 @@ const PRESETS = [
 ];
 const shapeOf = (w, h, max = 46) => { const k = max / Math.max(w, h); return `<span class="shape" style="width:${Math.round(w * k)}px;height:${Math.round(h * k)}px"></span>`; };
 const NEW_STYLES = [
-  ["viral", "ไวรัล", "ใส่หมวด เช่น สัตว์ แมว ตลก Claude หาเรื่องไวรัลแล้วตัดคลิปจริง ไม่เกิน 40 วิ"],
+  ["viral", "ไวรัล", "ไม่ต้องใส่หัวข้อก็ได้ Claude หาเรื่องไวรัลที่ยังไม่เคยทำ แล้วตัดคลิปจริง ไม่เกิน 40 วิ"],
   ["editorial", "นิตยสาร", "ประวัติศิลปิน/เพลง คอลลาจ ใส่ท่อนฮุกเพลงจริง"],
   ["documentary", "สารคดี", "ภาพและคลิปจริง ข่าว กีฬา บุคคล"],
   ["explainer", "อธิบาย", "กราฟิกวาดเคลื่อนไหว เลือกขนาดได้"],
@@ -146,6 +146,10 @@ function drawNewForm() {
   if (custom) $("ncCh").value = NF.ch;
   $("ncCh").oninput = () => { NF.ch = $("ncCh").value.trim(); };
   $("ncSizeBox").hidden = NF.style !== "explainer";
+  // a viral clip picks its own story when no topic is given, and is always at most 40 s
+  $("ncTopic").placeholder = NF.style === "viral" ? "ไม่ใส่ก็ได้ (Claude เลือกเรื่องเอง ไม่ซ้ำของเดิม) หรือใส่หมวด เช่น สัตว์ แมว ตลก น้ำใจ"
+    : "เช่น ประวัติ Bob Marley, ทำไมเมสซี่ได้บัลลงดอร์ 8 ครั้ง";
+  $("ncLen").closest(".nField").hidden = NF.style === "viral";
   $("ncSizes").innerHTML = PRESETS.map((p, k) =>
     `<button type="button" class="chip size${k === NF.size ? " on" : ""}" data-k="${k}" title="${p.use} · ${p.w}×${p.h}">${shapeOf(p.w, p.h, 16)}${p.name}</button>`).join("");
   for (const b of $("ncSizes").children) b.onclick = () => { NF.size = +b.dataset.k; drawNewForm(); };
@@ -154,15 +158,16 @@ function drawNewForm() {
 }
 async function newClipFromForm() {
   if ($("newBtn").disabled) return;
-  const topic = $("ncTopic").value.trim();
+  const style = NF.style;
+  const topic = $("ncTopic").value.trim() || (style === "viral" ? "เลือกเรื่องไวรัลเอง หมวดไหนก็ได้ ที่ยังไม่เคยทำ" : "");
   if (!topic) { $("ncTopic").focus(); return status("ใส่หัวข้อคลิปก่อน", true, ""); }
-  const defs = S.chanDefaults || {}, style = NF.style;
+  const defs = S.chanDefaults || {};
   const ch = NF.typing ? $("ncCh").value.trim() : (NF.ch ?? (defs[style] || ""));
   if (NF.typing && !ch) { $("ncCh").focus(); return status("ใส่ชื่อช่อง หรือเลือก \"ไม่ใส่ชื่อช่อง\"", true, ""); }
   // only a channel that differs from the style's default is sent; the engine fills in the default
   const chTag = ch === (defs[style] || "") ? "" : ch ? ` [ช่อง ${ch}]` : " [ไม่ใส่ชื่อช่อง]";
   const p = PRESETS[NF.size];
-  await createClip(topic, $("ncLen").value, p.w, p.h, style, chTag);
+  await createClip(topic, style === "viral" ? "" : $("ncLen").value, p.w, p.h, style, chTag);
 }
 $("newBtn").onclick = newClipFromForm;
 $("ncTopic").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); newClipFromForm(); } });

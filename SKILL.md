@@ -558,6 +558,10 @@ over its own footage, 9:16, **at most 40 s** (aim for about 36 s; `check.py` err
 this kind of clip, names a category ("ทำคลิปไวรัล หมวดสัตว์"), or a Studio message carries
 `[สไตล์ ไวรัล]`. Inspiration: viral-clip story channels; never copy another channel's name,
 logo, graphics or edit, and never re-use another creator's already-edited version of a story.
+**Never repeat a story.** `media.py used x` lists every viral clip made so far (topic, story, source
+videos); `stories` already leaves those videos out. The Studio's topic box is optional for this
+style: left empty, the message says เลือกเรื่องไวรัลเอง, so search every category (`stories <project>
+any`), pick the strongest unused story and build it without asking first.
 
 **Copyright, said plainly to the user every time.** The footage belongs to whoever filmed it or to
 the agency that licenses it (ViralHog, Jukin, Storyful, Newsflare, Latest Sightings…). Those

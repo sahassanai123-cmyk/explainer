@@ -10,7 +10,8 @@ Where every file came from is kept in <project>/media/sources.json.
     python media.py yt      <project> "<query>" [--n 5] [--views] [--cc]
                                                              YouTube search, metadata only; --views: most
                                                              viewed first; --cc: Creative Commons only
-    python media.py stories <project> <category> [--n 12] [--cc]
+    python media.py stories <project> <category|any> [--n 12] [--cc]   (skips videos used before)
+    python media.py used <project>                    viral clips made so far: topic, story, videos
                                                              viral-clip story ideas for a category (animals,
                                                              cats, dogs, funny, places, kindness, nature) or
                                                              any words: most viewed YouTube videos, merged
@@ -254,11 +255,39 @@ STORY_QUERIES = {
 }
 
 
+def used_stories():
+    """Every viral clip already made (the projects in profile.json output_dir with style "viral"):
+    its name, the topic it was made from, its first lines and the source videos, so a new clip
+    never repeats a story or its footage."""
+    from common import load_profile
+    root = Path(load_profile()["output_dir"])
+    out = []
+    for sj in sorted(root.glob("*/script.json")):
+        try:
+            script = json.loads(sj.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if script.get("style") != "viral":
+            continue
+        proj = sj.parent
+        src, st = proj / "media" / "sources.json", proj / "studio.json"
+        sources = json.loads(src.read_text(encoding="utf-8")) if src.exists() else {}
+        topic = json.loads(st.read_text(encoding="utf-8")).get("topic") if st.exists() else None
+        urls = sorted({v["url"] for v in sources.values() if isinstance(v, dict) and v.get("url")})
+        out.append({"project": proj.name, "topic": topic, "category": script.get("category"),
+                    "story": " ".join(l.get("say", "") for l in script.get("lines", [])[:3]),
+                    "videos": urls, "ids": [video_id(u) for u in urls]})
+    return out
+
+
 def stories(category, n=12, cc=False):
     """Story ideas for a viral clip: the most viewed videos for the category's searches, merged and
-    deduplicated, short ones (under 15 minutes) first. Verify every story before using it."""
-    seen, out = set(), []
-    for q in STORY_QUERIES.get(category.lower(), [category]):
+    deduplicated, short ones (under 15 minutes) first. "any": every category. Videos an earlier
+    viral clip already used are left out. Verify every story before using it."""
+    seen = {i for u in used_stories() for i in u["ids"] if i}
+    out = []
+    queries = [q for qs in STORY_QUERIES.values() for q in qs[:1]] if category.lower() == "any"         else STORY_QUERIES.get(category.lower(), [category])
+    for q in queries:
         for e in yt_search(q, n, views=True, cc=cc):
             if e["id"] in seen or (e.get("duration") or 0) > 900:
                 continue
@@ -573,6 +602,8 @@ def main(argv=None):
             out = download(project, rest[0], page=page) or {"error": "not a usable image (too small or not a picture)"}
         elif cmd == "yt":
             out = yt_search(rest[0], n or 5, views=views, cc=cc)
+        elif cmd == "used":
+            out = used_stories()
         elif cmd == "stories":
             out = stories(rest[0], n or 12, cc=cc)
         elif cmd == "yt-sheet":
