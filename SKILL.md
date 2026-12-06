@@ -597,7 +597,7 @@ Roger). **One line = one shot of 2–5 s**; the picture changes every line.
 
 ```json
 {
-  "name": "kangaroo-punch", "style": "viral", "music": "tense", "mark_style": "red-arrow",
+  "name": "kangaroo-punch", "style": "viral", "mark_style": "red-arrow",
   "keep_words": ["เกร็ก ทองกินส์"],
   "lines": [
     { "say": "จิงโจ้ตัวนี้ กำลังล็อกคอหมา ไม่ยอมปล่อย",
@@ -626,9 +626,10 @@ Scene types: `clip` (a video) or `photo` (a still). Fields:
 | `fit` | `"cover"` fills the screen (for a vertical clip or a close-up); wide clips otherwise run full width across the middle over a blurred copy |
 | `like` | on the last line: `{cue, text}`: a like button pops in, a hand taps it, it fills and sparks |
 
-Script-level: `"music"`: `warm` (kindness, cute), `playful` (funny), `tense` (danger, a chase),
-`epic` (a rescue, a fight back) or `none`: composed by `engine/music.py`, nobody's copyright,
-ducked under the voice. `"mark_style"`: `neon-circle`, `red-arrow`, `yellow-circle`, `cyan-ring`,
+Script-level: **no music by default** (voice and sound effects only; the user turned it off).
+Only when the user asks for music: `"music"`: `warm` (kindness, cute), `playful` (funny), `tense`
+(danger, a chase) or `epic` (a rescue, a fight back), composed by `engine/music.py`, nobody's
+copyright, ducked under the voice. `"mark_style"`: `neon-circle`, `red-arrow`, `yellow-circle`, `cyan-ring`,
 `pink-arrow`; **use a different one from the last viral clip** (left out, one is picked from the
 name). Captions come from `say` by themselves (1–2 words at a time, white, black outline, low on
 the picture): no `caption` field. The `@handle` pill comes from `profile.channels.viral`.

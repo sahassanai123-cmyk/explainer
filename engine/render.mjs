@@ -124,9 +124,10 @@ if (stills) {
   const songs = path.join(BUILD, "songs.wav");
   // (a voice given with --voice is the Studio's preview track, which has the hooks mixed in already)
   const withSongs = vArg < 0 && script.lines.some(l => l.song) && existsSync(songs);
-  // a viral clip's own music bed (music.py), made fresh for this timeline: no copyrighted music
+  // a viral clip's own music bed (music.py), only when its script asks for one ("music": a mood);
+  // off by default: the user wants voice and sound effects only
   let music = null;
-  if (script.style === "viral" && script.music !== "none") {
+  if (script.style === "viral" && script.music && script.music !== "none") {
     music = path.join(BUILD, "music.wav");
     const mu = spawnSync("python", [path.join(ENGINE, "music.py"), PROJECT, "--total", String(timeline.total), "--out", music, "--voice", voice], { stdio: "inherit" });
     if (mu.status !== 0) throw new Error("music.py failed");

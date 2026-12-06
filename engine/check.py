@@ -396,7 +396,7 @@ def check_viral(project, profile, script):
     src_file = project / "media" / "sources.json"
     sources = json.loads(src_file.read_text(encoding="utf-8")) if src_file.is_file() else {}
     cps = profile["tts"].get("chars_per_sec", 13)
-    if script.get("music", "warm") not in VIRAL_MUSIC:
+    if script.get("music", "none") not in VIRAL_MUSIC:
         errors.append(f"music {script.get('music')!r}: use one of {', '.join(VIRAL_MUSIC)}")
     used = {}        # media file -> [(line, from, to)] seconds of the file shown
     not_cc = set()

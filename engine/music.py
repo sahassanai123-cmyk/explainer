@@ -2,7 +2,8 @@
 
     python music.py <project_dir> [--total <seconds>] [--out <file.wav>] [--mood <mood>] [--voice <voice.wav>]
 
-The mood comes from script.json "music" (default "warm"):
+Off unless script.json asks for it (the user turned music off by default on 2026-12-06).
+The mood comes from script.json "music" (default here "warm"):
     warm      major chords, soft pads and a gentle pluck (kindness, cute animals, happy endings)
     tense     minor, a low pulse and a drone (a chase, a predator, danger)
     epic      minor, slow toms and wide pads (a rescue, a fight back, a big turn)
