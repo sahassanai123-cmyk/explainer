@@ -9,7 +9,7 @@ function renderTop() {
   const pill = $("voicePill");
   if (S.info?.voice === "real") { pill.className = "pill real"; pill.textContent = "เสียงจริง"; }
   else { pill.className = "pill preview"; pill.textContent = silent ? `เสียงพรีวิว (ฟรี) · ${silent} ฉากยังเงียบ` : "เสียงพรีวิว (ฟรี)"; }
-  $("voiceBtn").querySelector("span").textContent = rv.current ? "เสียงจริงล่าสุดแล้ว" : `พากย์เสียงจริง (~${rv.chars} เครดิต)`;
+  $("voiceBtn").querySelector("span").textContent = rv.current ? "เสียงจริงล่าสุดแล้ว" : "พากย์เสียงจริง";
   $("voiceBtn").disabled = rv.current;
   const outs = MULTI(S.state.style) ? (S.state.outputs || []).filter(o => o.url)
     : S.state.mp4 ? [{ url: S.state.mp4 }] : [];
@@ -28,21 +28,32 @@ function renderTop() {
 $("voiceBtn").onclick = async () => {
   const rv = S.state.realVoice;
   const st = await api("/api/settings").catch(() => null);
-  const el = st?.eleven;
-  if (rv.provider === "elevenlabs" && !el?.set) {
-    if (await ask({ title: "ยังไม่ได้ใส่คีย์ ElevenLabs", icon: "key", body: "<p>ต้องใส่ API key ก่อนพากย์เสียงจริง</p>",
+  const el = st?.eleven, gm = st?.gemini;
+  const left = el?.usage?.left;
+  const enough = left == null || left >= rv.elevenChars;
+  const last = localStorage.getItem("realVoice") || rv.provider;
+  const pick = rv.cast ? "elevenlabs" : last === "gemini" ? "gemini" : "elevenlabs";
+  const opt = (v, title, note) => `<label class="voicePick"><input type="radio" name="realVoice" value="${v}" ${pick === v ? "checked" : ""}> <b>${title}</b><br><span class="fine">${note}</span></label>`;
+  const provider = await ask({
+    title: "พากย์เสียงจริง", icon: "mic",
+    body: `<p>ใช้เสียงไหน</p>`
+      + opt("elevenlabs", "ElevenLabs", `เสียง ${esc(st?.voice?.name || "")} ประมาณ <b>${rv.elevenChars.toLocaleString()}</b> เครดิต`
+        + (left != null ? ` · <span style="color:${enough ? "var(--muted)" : "var(--warn)"}">เหลือ ${left.toLocaleString()}${enough ? "" : " ไม่พอ"}</span>` : "")
+        + (el?.set ? "" : " · <span style=\"color:var(--warn)\">ยังไม่ได้ใส่คีย์</span>"))
+      + (rv.cast ? `<p class="fine">Gemini อ่านได้แค่ผู้บรรยายคนเดียว คลิปนี้มีหลายเสียง</p>`
+        : opt("gemini", "Google Gemini", `เสียง ${esc(st?.preview?.voice || "")} อ่านทั้งบทในครั้งเดียว ฟรีตามโควตารายวัน`
+          + (gm?.set ? "" : " · <span style=\"color:var(--warn)\">ยังไม่ได้ใส่คีย์</span>"))),
+    actions: [{ label: "ยกเลิก" }, { label: "พากย์เลย", primary: true, icon: "mic", value: true }],
+  }) && ($("dialogBody").querySelector('input[name="realVoice"]:checked')?.value || "elevenlabs");
+  if (!provider) return;
+  if (!(provider === "gemini" ? gm?.set : el?.set)) {
+    if (await ask({ title: `ยังไม่ได้ใส่คีย์ ${provider === "gemini" ? "Google AI Studio" : "ElevenLabs"}`, icon: "key",
+      body: "<p>ต้องใส่ API key ก่อนพากย์เสียงจริง</p>",
       actions: [{ label: "ยกเลิก" }, { label: "ไปที่ตั้งค่า", primary: true, value: true }] })) openSettings();
     return;
   }
-  const left = el?.usage?.left;
-  const enough = left == null || left >= rv.chars;
-  const ok = await ask({
-    title: "พากย์เสียงจริง", icon: "mic",
-    body: `<p>ใช้เสียง ${esc(st?.voice?.name || "")} (${rv.provider === "elevenlabs" ? "ElevenLabs" : esc(rv.provider)}) ประมาณ <b>${rv.chars.toLocaleString()}</b> เครดิต</p>`
-      + (left != null ? `<p style="color:${enough ? "var(--muted)" : "var(--warn)"}">เครดิตคงเหลือ ${left.toLocaleString()}${enough ? "" : " ไม่พอสำหรับคลิปนี้"}</p>` : ""),
-    actions: [{ label: "ยกเลิก" }, { label: "พากย์เลย", primary: true, icon: "mic", value: true }],
-  });
-  if (ok) runJob("voice", "กำลังพากย์เสียงจริง…", "พากย์เสร็จแล้ว");
+  localStorage.setItem("realVoice", provider);
+  runJob("voice", `กำลังพากย์เสียงจริง (${provider === "gemini" ? "Gemini" : "ElevenLabs"})…`, "พากย์เสร็จแล้ว", { provider });
 };
 // export with the real voice (ElevenLabs, made with "พากย์เสียงจริง") or the free preview voice
 $("renderBtn").onclick = async () => {
@@ -56,8 +67,8 @@ $("renderBtn").onclick = async () => {
   const voice = await ask({
     title: "ส่งออก MP4", icon: "export",
     body: sizeBox + `<p>ใช้เสียงไหน</p>
-      <p class="fine"><b>เสียงจริง</b>: เสียง ElevenLabs ${real ? "ที่พากย์ไว้แล้ว" : "(ยังไม่ได้พากย์ หรือบทเปลี่ยนหลังพากย์ กด \"พากย์เสียงจริง\" ก่อน)"}</p>
-      <p class="fine"><b>เสียงฟรี</b>: ${freeName} (Gemini หรือ Edge) ไม่ใช้เครดิต ได้ไฟล์ขนาดเต็มเหมือนกัน</p>`,
+      <p class="fine"><b>เสียงจริง</b>: เสียง ${S.state.realVoice.provider === "gemini" ? "Gemini" : "ElevenLabs"} ${real ? "ที่พากย์ไว้แล้ว" : "(ยังไม่ได้พากย์ หรือบทเปลี่ยนหลังพากย์ กด \"พากย์เสียงจริง\" ก่อน)"}</p>
+      <p class="fine"><b>เสียงฟรี</b>: ${freeName} (Edge) ไม่ใช้เครดิต ได้ไฟล์ขนาดเต็มเหมือนกัน</p>`,
     actions: [{ label: "ยกเลิก" }, { label: "เสียงฟรี", icon: "wave", value: "free", primary: !real },
               ...(real ? [{ label: "เสียงจริง", icon: "mic", value: "real", primary: true }] : [])],
   });

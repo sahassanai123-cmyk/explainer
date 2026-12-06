@@ -208,7 +208,7 @@
       "voice": "th-TH-PremwadeeNeural",
       "rate": "+8%"
     },
-    "preview": "gemini",
+    "preview": "edge",
     "gemini": {
       "model": "gemini-3.8-flash-tts",
       "voice": "Charon",

@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
 from common import ensure_ffmpeg, load_profile, load_script  # noqa: E402
-from tts import LEAD_IN, TAIL, char_times, duration, edge, line_voice, song_hold  # noqa: E402
+from tts import LEAD_IN, TAIL, char_times, duration, edge, gemini_voice, line_voice, song_hold  # noqa: E402
 import gemini_tts  # noqa: E402
 
 GAP = 0.15  # pause between lines; the real voice reads the whole script in one breath
@@ -98,113 +98,9 @@ def gtts_line(text, cache, cps):
         return None
 
 
-def silences(wav, noise="-35dB", min_len=0.22):
-    """(start, end) of every pause in a recording."""
-    log = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(wav), "-af", f"silencedetect=n={noise}:d={min_len}",
-                          "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
-    out, start = [], None
-    for line in log.splitlines():
-        if "silence_start:" in line:
-            start = float(line.split("silence_start:")[1].split()[0])
-        elif "silence_end:" in line and start is not None:
-            out.append((max(0.0, start), float(line.split("silence_end:")[1].split()[0])))
-            start = None
-    return out
-
-
-def gemini_take(script, cfg, cache):
-    """The whole script read by Gemini in one request (the free tier allows only a few a day),
-    cut into one (start, end) span per line at the pauses between lines. Cached by text and voice."""
-    says = [l["say"] for l in script["lines"]]
-    key = hashlib.sha256(json.dumps([says, cfg], ensure_ascii=False).encode()).hexdigest()[:16]
-    wav = cache / f"gemini-{key}.wav"
-    if not (wav.exists() and playable(wav)):
-        tmp = wav.with_suffix(".part.wav")
-        gemini_tts.speak("\n\n".join(says), tmp, cfg.get("voice", "Charon"), cfg.get("model", "gemini-3.8-flash-tts"), cfg.get("style"))
-        os.replace(tmp, wav)
-    total = duration(wav)
-    gaps = silences(wav)
-    head = gaps[0][1] if gaps and gaps[0][0] < 0.05 else 0.0
-    tail = gaps[-1][0] if gaps and gaps[-1][1] > total - 0.05 else total
-    inner = [g for g in gaps if head < g[0] and g[1] < tail]
-    return wav, split_lines([max(1, len(s)) for s in says], inner, head, tail)
-
-
-def split_lines(sizes, pauses, head, tail, weight=4.0):
-    """Pick the pauses between lines: a reader pauses longest at a paragraph break, so choose
-    len(sizes)-1 pauses (in order) that are long and leave each line about as long as its share
-    of the characters. Dynamic programming over the pauses; returns one (start, end) per line."""
-    n, m = len(sizes), len(pauses)
-    if n == 1:
-        return [(head, tail)]
-    total, rate = sum(sizes), (tail - head) / sum(sizes)
-    want = [s * rate for s in sizes]
-
-    def miss(k, a, b):  # how far line k (spoken a..b) is from its expected length
-        return ((b - a) - want[k]) ** 2 / max(want[k], 0.5) ** 2
-
-    if m < n - 1:  # too few pauses: cut where the characters say
-        out, t = [], head
-        for w in want:
-            out.append((t, t + w))
-            t += w
-        return out
-    INF = float("inf")
-    # best[k][j]: cost of lines 0..k when line k ends at pause j
-    best = [[INF] * m for _ in range(n - 1)]
-    back = [[-1] * m for _ in range(n - 1)]
-    for j in range(m):
-        best[0][j] = miss(0, head, pauses[j][0]) - weight * (pauses[j][1] - pauses[j][0])
-    for k in range(1, n - 1):
-        for j in range(k, m):
-            g = pauses[j]
-            for i in range(k - 1, j):
-                c = best[k - 1][i]
-                if c == INF:
-                    continue
-                c += miss(k, pauses[i][1], g[0]) - weight * (g[1] - g[0])
-                if c < best[k][j]:
-                    best[k][j], back[k][j] = c, i
-    last = min(range(n - 2, m), key=lambda j: best[n - 2][j] + miss(n - 1, pauses[j][1], tail))
-    picks = [last]
-    for k in range(n - 2, 0, -1):
-        picks.append(back[k][picks[-1]])
-    picks.reverse()
-    out, start = [], head
-    for j in picks:
-        out.append((start, pauses[j][0]))
-        start = pauses[j][1]
-    out.append((start, tail))
-    return out
-
-
 def make_gemini(project, script, tts, build):
-    """Preview voice from Gemini: the one take, cut per line, laid out like the real voice
-    (short gaps, song breaks). Characters are spread evenly over each line."""
-    cfg = tts.get("gemini", {})
-    cache = build / "lines"
-    wav, spans = gemini_take(script, cfg, cache)
-    lines, t, filt = [], LEAD_IN, []
-    for i, (l, (a, b)) in enumerate(zip(script["lines"], spans)):
-        d = max(0.2, b - a)
-        n = max(1, len(l["say"]))
-        charT = [t + k * d / n for k in range(len(l["say"]))]
-        lines.append({"say": l["say"], "start": 0.0 if i == 0 else t - 0.12, "charT": charT, "silent": False})
-        filt.append(f"[s{i}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,aresample=48000,adelay={int(t * 1000)}:all=1[a{i}]")
-        t += d + GAP
-        if song_hold(l):
-            hold, fade = song_hold(l)
-            lines[-1]["song"] = {"at": t, "hold": hold, "fade": fade}
-            t += hold
-    total = t - GAP + TAIL
-    for i, l in enumerate(lines):
-        l["end"] = lines[i + 1]["start"] if i + 1 < len(lines) else total
-    n = len(lines)
-    graph = f"[0:a]asplit={n}" + "".join(f"[s{i}]" for i in range(n)) + ";" + ";".join(filt) + ";" \
-        + "".join(f"[a{i}]" for i in range(n)) + f"amix=inputs={n}:normalize=0,apad=whole_dur={total}[out]"
-    subprocess.check_call(["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-filter_complex", graph,
-                           "-map", "[out]", "-ac", "2", "-t", str(total), str(build / "voice.wav")])
-    return lines, total
+    """Preview voice from Gemini: the same one take the real Gemini voice uses."""
+    return gemini_voice(script, tts, build, GAP)
 
 
 def make(project):

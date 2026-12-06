@@ -6,6 +6,8 @@ Providers (profile.json -> tts.provider):
   elevenlabs  needs ELEVENLABS_API_KEY (environment or Windows user variable);
               uses the with-timestamps endpoint, which times every character
   edge        free Microsoft voices through edge-tts; word timings only
+  gemini      Google Gemini TTS (GEMINI_API_KEY, free daily quota); the whole script in one
+              request, cut per line at its pauses; no timings, so characters are spread evenly
 
 ElevenLabs voices one line per request, sending the lines before and after as
 context so the read still flows like one take. Every line is cached by its text
@@ -30,6 +32,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import gemini_tts
 from common import build_dir, ensure_ffmpeg, load_profile, load_script
 
 LEAD_IN = 0.3   # silence before the first word
@@ -239,10 +242,13 @@ def harvest_one_take(build, jobs):
     return made
 
 
-def pending_chars(project):
-    """Characters the next real-voice run would send to the voice service (what it costs)."""
+def pending_chars(project, provider=None):
+    """Characters the next real-voice run would send to the voice service (what it costs).
+    provider: count for that voice instead of the one the script and profile choose."""
     profile, script = load_profile(), load_script(project)
     tts = {**profile["tts"], **script.get("tts", {})}
+    if provider:
+        tts["provider"] = provider
     cast = script.get("cast", {})
     build = Path(project) / "build"
     if tts["provider"] != "elevenlabs" and not cast:
@@ -312,6 +318,38 @@ def per_line(script, tts, cast, build):
     return lines, total
 
 
+def gemini_voice(script, tts, build, gap=NARRATOR_GAP):
+    """The Gemini voice: one take of the whole script (cached by text and voice; a take the
+    preview already made is reused), cut per line and laid out with short gaps and song breaks.
+    Gemini gives no timings, so each line's characters are spread evenly. Writes voice.wav."""
+    cfg = tts.get("gemini", {})
+    cache = build / "lines"
+    cache.mkdir(parents=True, exist_ok=True)
+    others = [d for d in (build / "preview" / "lines", build.parent / "lines") if d != cache]
+    wav, spans = gemini_tts.take([l["say"] for l in script["lines"]], cfg, cache, also=others)
+    lines, t, filt = [], LEAD_IN, []
+    for i, (l, (a, b)) in enumerate(zip(script["lines"], spans)):
+        d = max(0.2, b - a)
+        n = max(1, len(l["say"]))
+        charT = [t + k * d / n for k in range(len(l["say"]))]
+        lines.append({"say": l["say"], "start": 0.0 if i == 0 else t - 0.12, "charT": charT, "silent": False})
+        filt.append(f"[s{i}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,aresample=48000,"
+                    f"adelay={int(t * 1000)}:all=1[a{i}]")
+        t += d + gap
+        if song_hold(l):
+            hold, fade = song_hold(l)
+            lines[-1]["song"] = {"at": t, "hold": hold, "fade": fade}
+            t += hold
+    total = t - gap + TAIL
+    for i, l in enumerate(lines):
+        l["end"] = lines[i + 1]["start"] if i + 1 < len(lines) else total
+    n = len(lines)
+    graph = f"[0:a]asplit={n}" + "".join(f"[s{i}]" for i in range(n)) + ";" + ";".join(filt) + ";"         + "".join(f"[a{i}]" for i in range(n)) + f"amix=inputs={n}:normalize=0,apad=whole_dur={total}[out]"
+    subprocess.check_call(["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-filter_complex", graph,
+                           "-map", "[out]", "-ac", "2", "-t", str(total), str(build / "voice.wav")])
+    return lines, total
+
+
 def main():
     project = sys.argv[1]
     force = "--force" in sys.argv
@@ -339,6 +377,22 @@ def main():
         if old.get("digest") == digest:
             print(f"voice unchanged, reusing it ({old['total']:.2f}s)", file=sys.stderr)
             return
+
+    if provider == "gemini" and cast:
+        sys.exit("The Gemini voice reads one narrator only; this script has a cast. Use ElevenLabs or edge.")
+    if provider == "gemini":
+        if not gemini_tts.api_key():
+            sys.exit("GEMINI_API_KEY is not set. Save a Google AI Studio key in the Studio's settings.")
+        print("Gemini: the whole script in one request (free daily quota)", file=sys.stderr)
+        try:
+            lines, total = gemini_voice(script, tts, build)
+        except gemini_tts.GeminiError as e:
+            sys.exit(str(e))
+        tl_path.write_text(
+            json.dumps({"digest": digest, "provider": provider, "total": total, "lines": lines},
+                       ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"gemini: {len(lines)} lines, total {total:.2f}s", file=sys.stderr)
+        return
 
     if split:
         lines, total = per_line(script, tts, cast, build)

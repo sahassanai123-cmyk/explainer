@@ -300,7 +300,7 @@ class Handler(BaseHTTPRequestHandler):
                     if busy(slug, what) or what == "voice" and busy(slug, "render"):
                         return self.send(409, {"error": "งานนี้กำลังทำหรือรอคิวอยู่แล้ว"})
                     if what == "render":
-                        # "real": the ElevenLabs voice; "free": the preview voice (Gemini or Edge), no
+                        # "real": the voice made with "พากย์เสียงจริง"; "free": the preview voice (Gemini or Edge), no
                         # credits. Unsaid, the real voice when it is up to date, else the free one.
                         real_ok = real_voice_current(project, read_json(project / "script.json"))
                         voice = data.get("voice") or ("real" if real_ok else "free")
@@ -322,6 +322,15 @@ class Handler(BaseHTTPRequestHandler):
                                "--voice", str(prep["voice_file"]), "--out", str(project / f"{name}-draft.mp4"),
                                *(["--format", size] if size else [])]
                     else:
+                        # the real voice the user picked for this clip (ElevenLabs or Gemini), kept in
+                        # script.json so the preview knows which voice is current
+                        provider = data.get("provider")
+                        if provider in ("elevenlabs", "gemini"):
+                            with lock(slug):
+                                script = read_json(project / "script.json")
+                                if script.get("tts", {}).get("provider") != provider:
+                                    script.setdefault("tts", {})["provider"] = provider
+                                    write_json(project / "script.json", script)
                         cmd = [PY, "tts.py", str(project)]
                     return self.send(200, start_process_job(what, slug, cmd).view(0))
             self.send(404, {"error": "not found"})

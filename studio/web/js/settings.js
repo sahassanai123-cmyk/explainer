@@ -30,10 +30,11 @@ async function openSettings() {
         <p class="fine" id="elMsg"></p>
       </div>
       <div class="setRow">
-        <h4>${icon("wave")}เสียงพรีวิว (ฟรี)</h4>
+        <h4>${icon("wave")}เสียงพรีวิว และ Google Gemini</h4>
         <p class="fine">${st.preview?.provider === "gemini" && st.gemini?.set
-          ? `ใช้ Google Gemini TTS (เสียง ${esc(st.preview.voice || "")}) อ่านทั้งบทในครั้งเดียว ถ้าโควตาฟรีวันนี้หมดจะใช้ Edge TTS (${esc(st.voice.preview || "")}) แทน`
-          : `ใช้ Edge TTS (${esc(st.voice.preview || "")}) ถ้า Edge ไม่ตอบจะใช้เสียง Google แปลภาษาแทน`}</p>
+          ? `พรีวิวใช้ Google Gemini TTS (เสียง ${esc(st.preview.voice || "")}) ถ้าโควตาฟรีวันนี้หมดจะใช้ Edge TTS (${esc(st.voice.preview || "")}) แทน`
+          : `พรีวิวใช้ Edge TTS (${esc(st.voice.preview || "")}) ฟรี ถ้า Edge ไม่ตอบจะใช้เสียง Google แปลภาษาแทน`}</p>
+        <p class="fine">ตอนกด "พากย์เสียงจริง" เลือกได้ว่าจะใช้ ElevenLabs (ใช้เครดิต) หรือ Gemini (เสียง ${esc(st.preview?.voice || "")} ฟรีตามโควตารายวัน ต้องใส่คีย์ด้านล่าง)</p>
         <div class="state ${st.gemini?.set ? "ok" : "bad"}">Google AI Studio: ${st.gemini?.set ? `ใส่คีย์แล้ว (${esc(st.gemini.masked)})` : "ยังไม่ได้ใส่คีย์ (ใช้เสียง Edge)"}</div>
         <div class="line"><input id="gmKey" type="password" placeholder="${st.gemini?.set ? "ใส่คีย์ใหม่เพื่อเปลี่ยน" : "วาง API key จาก aistudio.google.com"}" autocomplete="off"><button type="button" id="gmSave">บันทึก</button>${st.gemini?.set ? `<button type="button" id="gmDel" class="ghost">ลบ</button>` : ""}</div>
         <p class="fine">หาคีย์ได้ที่ aistudio.google.com › Get API key (ฟรี) คีย์เก็บไว้ในตัวแปรของ Windows บนเครื่องนี้เท่านั้น</p>

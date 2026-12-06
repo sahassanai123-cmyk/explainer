@@ -79,11 +79,16 @@ values then apply to every later video.
 - Voice: `tts.elevenlabs.voice_id`. On the free ElevenLabs plan, only premade voices and voices the
   user made themselves (Voice Design) work through the API; Voice Library voices return
   HTTP 402. If the measured speaking rate changes, update `tts.chars_per_sec`.
-- Preview voice (the Studio's free voice before the real one): `tts.preview` is `"gemini"` (Google
-  Gemini TTS, `tts.gemini.model` / `voice` / `style`, key `GEMINI_API_KEY` saved from the Studio's
-  settings) or `"edge"`. Gemini reads the whole script in one request (its free tier allows only a
-  few a day), the take is cut per line at its pauses, and words are spread evenly over each line;
-  with no key or no quota left the preview falls back to Edge TTS by itself.
+- Preview voice (the Studio's free voice before the real one): `tts.preview` is `"edge"` (the
+  user's choice since 2026-12-06) or `"gemini"`. With no key or no quota left a Gemini preview
+  falls back to Edge TTS by itself.
+- Real voice: the profile's `tts.provider` (`"elevenlabs"`) unless a clip's script.json says
+  `"tts": {"provider": "gemini"}`. The Studio's "พากย์เสียงจริง" dialog asks every time
+  (ElevenLabs, credits; or Google Gemini, free daily quota) and saves the pick in script.json.
+  Gemini (`tts.gemini.model` / `voice` / `style`, key `GEMINI_API_KEY` saved from the Studio's
+  settings) reads the whole script in one request, the take is cut per line at its pauses
+  (a take the preview already made is reused), and words are spread evenly over each line. It
+  reads one narrator only: a script with a `cast` needs ElevenLabs. Quota used up: HTTP 429.
 - A one-off override for a single video goes in that video's `script.json` (`duration_sec`, or a
   `tts` block) instead of the profile.
 
@@ -630,8 +635,9 @@ Scene types: `clip` (a video) or `photo` (a still). Fields:
 | `hl` | words of `say` whose caption turns yellow (names, the key verb): one or two per line |
 | `sfx` | extra beats: `[{kind, cue, gain}]` (`growl`, `hit`, `bang`, `ding`, `whoosh`…) |
 | `focus`, `pan` | the footage **fills the whole 9:16 screen** (a 16:9 clip shows about a third of its width): `focus: {x, y}` is the point kept in the middle (0–1 of the picture; default from `media.py analyze`), `pan: [[seconds into the line, x], …]` slides the crop to follow a moving subject. Measure them from the `--grid` sheet like a mark, and check stills: the subject must stay on screen |
-| `fit` | `"wide"`: only when the action is too wide to crop (two subjects far apart): the whole frame across the middle over a blurred copy |
-| `like` | on the last line: `{cue, text}`: a like button pops in, a hand taps it, it fills and sparks |
+| `fit`, `band` | `"band"` (or `"wide"`): when filling the screen would crop away the key action (two subjects far apart, a wide scene): the footage sits in a band across the middle over a blurred copy of itself. `band` is the band's height as a fraction of the screen (0.25–1, default 0.6). Look at the `--grid` sheet: if the subject and what it reacts to do not both fit a 9:16 crop, use the band |
+| `blur` | `{y, h, x?, w?}` (0–1 of the picture): blurs a strip of the footage, for subtitles or a watermark burned into the source. Our own subtitles then sit on that strip, covering it. Find the strip on the `--grid` sheet |
+| `like` | on the last line: `{cue, x?, y?, text?}`: a finger taps the footage twice and a red heart pops there and floats up with small hearts, like a double-tap like on TikTok. `x` (0–1, default 0.5) and `y` (pixels, default 880) place the tap; keep it off the subject's face |
 
 Script-level: **no music by default** (voice and sound effects only; the user turned it off).
 Only when the user asks for music: `"music"`: `warm` (kindness, cute), `playful` (funny), `tense`
@@ -641,7 +647,11 @@ copyright, ducked under the voice. `"mark_style"`: `neon-circle`, `red-arrow`, `
 name). Subtitles come from `say` by themselves: a short phrase at a time (up to ~24 characters,
 broken at the spaces in `say`), small white text with a thin black outline, low on the screen
 like a phone clip's own captions: no `caption` field. So put a space in `say` wherever a
-subtitle may break. The `@handle` pill comes from `profile.channels.viral`.
+subtitle may break. The `@handle` pill comes from `profile.channels.viral` (set in the Studio's
+settings), else script.json `"channel_handle"`; none set, no pill. `"category"` (`animals`,
+`cats`, `dogs`, `funny`, `places`, `kindness`, `nature`…) sets the tone of the post text: the
+caption is one short line (at most 60 characters) in that category's tone, then 1-2 emoji and 3
+hashtags; the YouTube title is the same kind of line.
 
 **4. Review stop** as usual (step 4 of "Making a video"): `script.txt`, stills of every scene
 (`python studio/snap.py <project> all`, Read them: the mark on the subject, the action in frame,

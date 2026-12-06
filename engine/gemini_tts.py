@@ -1,4 +1,5 @@
-"""Google Gemini TTS (Google AI Studio key), used for the Studio's preview voice.
+"""Google Gemini TTS (Google AI Studio key): a free preview voice, or the real voice when a
+clip's tts.provider is "gemini".
 
     python gemini_tts.py "<text>" out.wav     quick test with the profile's voice
 
@@ -7,12 +8,15 @@ settings save it there). Gemini returns no word timings, so callers place the wo
 The free tier allows only a few requests a day, so the preview asks once for the whole script.
 """
 import base64
+import hashlib
 import json
 import os
 import struct
+import subprocess
 import sys
 import urllib.error
 import urllib.request
+import wave
 from pathlib import Path
 
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
@@ -96,6 +100,95 @@ def speak(text, out_wav, voice="Charon", model="gemini-3.8-flash-tts", style=Non
         raw = _wav_from_pcm(raw, rate)
     Path(out_wav).write_bytes(raw)
     return out_wav
+
+
+def wav_seconds(path):
+    with wave.open(str(path)) as w:
+        return w.getnframes() / w.getframerate()
+
+
+def silences(wav, noise="-35dB", min_len=0.22):
+    """(start, end) of every pause in a recording."""
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(wav), "-af", f"silencedetect=n={noise}:d={min_len}",
+                          "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+    out, start = [], None
+    for line in log.splitlines():
+        if "silence_start:" in line:
+            start = float(line.split("silence_start:")[1].split()[0])
+        elif "silence_end:" in line and start is not None:
+            out.append((max(0.0, start), float(line.split("silence_end:")[1].split()[0])))
+            start = None
+    return out
+
+
+def take(says, cfg, cache, also=()):
+    """The whole script read by Gemini in one request (the free tier allows only a few a day),
+    cut into one (start, end) span per line at the pauses between lines. Cached by text and voice.
+    Returns (wav, spans). A take already made in one of the `also` folders is copied, not asked again."""
+    key = hashlib.sha256(json.dumps([says, cfg], ensure_ascii=False).encode()).hexdigest()[:16]
+    wav = cache / f"gemini-{key}.wav"
+    for d in also:
+        other = Path(d) / wav.name
+        if not wav.exists() and other.exists() and other.stat().st_size > 1000:
+            wav.write_bytes(other.read_bytes())
+    if not (wav.exists() and wav.stat().st_size > 1000):
+        tmp = wav.with_suffix(".part.wav")
+        speak("\n\n".join(says), tmp, cfg.get("voice", "Charon"), cfg.get("model", "gemini-3.8-flash-tts"), cfg.get("style"))
+        os.replace(tmp, wav)
+    total = wav_seconds(wav)
+    gaps = silences(wav)
+    head = gaps[0][1] if gaps and gaps[0][0] < 0.05 else 0.0
+    tail = gaps[-1][0] if gaps and gaps[-1][1] > total - 0.05 else total
+    inner = [g for g in gaps if head < g[0] and g[1] < tail]
+    return wav, split_lines([max(1, len(s)) for s in says], inner, head, tail)
+
+
+def split_lines(sizes, pauses, head, tail, weight=4.0):
+    """Pick the pauses between lines: a reader pauses longest at a paragraph break, so choose
+    len(sizes)-1 pauses (in order) that are long and leave each line about as long as its share
+    of the characters. Dynamic programming over the pauses; returns one (start, end) per line."""
+    n, m = len(sizes), len(pauses)
+    if n == 1:
+        return [(head, tail)]
+    total, rate = sum(sizes), (tail - head) / sum(sizes)
+    want = [s * rate for s in sizes]
+
+    def miss(k, a, b):  # how far line k (spoken a..b) is from its expected length
+        return ((b - a) - want[k]) ** 2 / max(want[k], 0.5) ** 2
+
+    if m < n - 1:  # too few pauses: cut where the characters say
+        out, t = [], head
+        for w in want:
+            out.append((t, t + w))
+            t += w
+        return out
+    INF = float("inf")
+    # best[k][j]: cost of lines 0..k when line k ends at pause j
+    best = [[INF] * m for _ in range(n - 1)]
+    back = [[-1] * m for _ in range(n - 1)]
+    for j in range(m):
+        best[0][j] = miss(0, head, pauses[j][0]) - weight * (pauses[j][1] - pauses[j][0])
+    for k in range(1, n - 1):
+        for j in range(k, m):
+            g = pauses[j]
+            for i in range(k - 1, j):
+                c = best[k - 1][i]
+                if c == INF:
+                    continue
+                c += miss(k, pauses[i][1], g[0]) - weight * (g[1] - g[0])
+                if c < best[k][j]:
+                    best[k][j], back[k][j] = c, i
+    last = min(range(n - 2, m), key=lambda j: best[n - 2][j] + miss(n - 1, pauses[j][1], tail))
+    picks = [last]
+    for k in range(n - 2, 0, -1):
+        picks.append(back[k][picks[-1]])
+    picks.reverse()
+    out, start = [], head
+    for j in picks:
+        out.append((start, pauses[j][0]))
+        start = pauses[j][1]
+    out.append((start, tail))
+    return out
 
 
 if __name__ == "__main__":

@@ -610,3 +610,6 @@ dialog::backdrop { background: rgba(8, 9, 11, .62); }
 .bProg.bad { border-color: rgba(255, 93, 93, .4); }
 .bProg .spinner { display: inline-block; vertical-align: -2px; }
 @media (max-width: 720px) { .batchDlg .bAll { grid-template-columns: 1fr; } }
+
+.voicePick { display: block; padding: 8px 10px; margin: 6px 0; border: 1px solid var(--line, #333); border-radius: 8px; cursor: pointer; }
+.voicePick:has(input:checked) { border-color: var(--accent, #6cf); }
