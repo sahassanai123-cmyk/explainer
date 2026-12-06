@@ -41,6 +41,17 @@ DESIGNS = {
     "boom_low": ("fall/sub", 1.5),
     "impact": ("slam/title", 0.6),
     "ding": ("success/rise", 0.8),
+    # the viral style (viral.html): a bottle pop opens every clip, marks and punches have their own
+    "bottle_open": ("cork/bottle", 0.8),
+    "mark_circle": ("teleport/in", 0.8),
+    "mark_ring": ("gem/sparkle", 0.9),
+    "mark_arrow": ("arrow/hit", 0.45),
+    "riser": ("rise/reverse", 1.5),
+    "punch_hit": ("hit/crit", 0.6),
+    "freeze_hit": ("boom/deep", 0.6),
+    "swish": ("swish/fast", 0.4),
+    "heart_pop": ("like/pop", 0.3),
+    "sparkle": ("gem/sparkle", 0.9),
 }
 
 

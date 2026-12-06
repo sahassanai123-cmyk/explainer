@@ -643,6 +643,13 @@ Scene types: `clip` (a video) or `photo` (a still). Fields:
 | `blur` | `{y, h, x?, w?}` (0–1 of the picture): blurs a strip of the footage, for subtitles or a watermark burned into the source. Our own subtitles then sit on that strip, covering it. Find the strip on the `--grid` sheet |
 | `like` | on the last line: `{cue, x?, y?, text?}`: a finger taps the footage twice and a red heart pops there and floats up with small hearts, like a double-tap like on TikTok. `x` (0–1, default 0.5) and `y` (pixels, default 880) place the tap; keep it off the subject's face |
 
+**Tone: exciting, "wow".** Tell it like an excited friend who cannot wait to show you: line 1 drops the viewer straight into the wildest moment with a shock or a question (ใครจะไปคิดว่า… / ดูดีๆ นะ… / นี่มันอะไรกัน!), then short punchy lines that build up (แต่แล้ว… / จู่ๆ… / และนี่คือจุดที่ทุกคนต้องอึ้ง), one wow word on the key moment (ว้าว! / โอ้โห! / เต็มๆ!), never a flat report of facts. Sound effects come by themselves (a bottle pop opens every clip; each mark, punch and freeze has its own sound); add "sfx" only for a beat the footage itself needs.
+Sound map (viral.html, takes in `engine/sfx_lib/`, made with Earshot by `sfx_lib.py`): `bottle_open`
+(cork/bottle) at 0 s on every clip; `mark_circle` (teleport/in), `mark_ring` (gem/sparkle),
+`mark_arrow` (arrow/hit) when a mark appears; `swish` on every cut; `riser` (rise/reverse) swelling
+into each `punch_hit` (hit/crit) and `freeze_hit` (boom/deep, plus `sparkle`); `heart_pop` and
+`sparkle` on the double-tap ending. The user called the old set (pop, whoosh, low boom) "ไม่ได้เรื่อง".
+
 Script-level: **no music by default** (voice and sound effects only; the user turned it off).
 Only when the user asks for music: `"music"`: `warm` (kindness, cute), `playful` (funny), `tense`
 (danger, a chase) or `epic` (a rescue, a fight back), composed by `engine/music.py`, nobody's

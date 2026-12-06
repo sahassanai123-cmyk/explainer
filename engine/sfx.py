@@ -150,7 +150,12 @@ LEVEL = {"whoosh": 0.8, "pop": 0.7, "click": 0.6, "tick": 0.25, "hit": 1.0,
          "growl": 0.9, "step": 0.45, "drone": 0.5, "ring": 0.6, "bang": 1.0, "tear": 0.9}
 # the moods' kinds: their Earshot takes, else the nearest synthesised sound
 for _k, (_like, _lvl) in {"whoosh_soft": ("whoosh", 0.6), "boom_low": ("hit", 0.9),
-                          "impact": ("hit", 1.0), "ding": ("pop", 0.6)}.items():
+                          "impact": ("hit", 1.0), "ding": ("pop", 0.6),
+                          # viral.html
+                          "bottle_open": ("pop", 0.9), "mark_circle": ("pop", 0.7), "mark_ring": ("pop", 0.6),
+                          "mark_arrow": ("whoosh", 0.75), "riser": ("whoosh", 0.6), "punch_hit": ("hit", 1.0),
+                          "freeze_hit": ("hit", 0.95), "swish": ("whoosh", 0.55), "heart_pop": ("pop", 0.8),
+                          "sparkle": ("pop", 0.5)}.items():
     SOUNDS.setdefault(_k, SOUNDS[_like])
     LEVEL.setdefault(_k, _lvl)
 
