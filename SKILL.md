@@ -591,6 +591,9 @@ what happened after, the like.
   frozen on the word that lands), the reaction, what happened after (from the news), and the
   ending: one line asking the viewer something about the story, then the like.
 - Write as the storyteller in `writing.md`: short spoken Thai, no English letters in `say`.
+- **Never cut the key action.** Show it unbroken from the wind-up to the reaction, across as many
+  lines as it takes. `check.py` lists every jump between back-to-back lines on one clip: Read those
+  seconds on the frames sheet before accepting a jump.
 - **No footage twice**: each line shows seconds of the clip no other line shows (`check.py`
   warns). Plan the seconds before writing: a line of 4 s at speed 1 uses 4 s of footage; at 0.5 it
   uses 2 s.
@@ -619,6 +622,7 @@ Scene types: `clip` (a video) or `photo` (a still). Fields:
 | field | what it does |
 |---|---|
 | `media`, `start`, `end`, `moment` | the footage and which seconds (as in documentaries; a clip holds its last frame, `"loop": true` loops it) |
+| `moment` + `momentCue` | **the key action pinned to a word**: `moment` is the second in the file it happens (the fist landing, measured on a 4-fps `--grid` sheet), `momentCue` the word in `say` it must land on (`"ต่อย"`). Always use this on the key-action line instead of guessing `start`: a guessed start once froze 0.2 s before the punch and the punch never showed. `freeze` must come after the moment (`check.py` errors) |
 | `speed` | 0.25–3: `0.4`–`0.6` slow motion on the key action, `1.5`–`2` to rush through a walk-up |
 | `mark` | a circle or arrow on the subject: `x`, `y` (0–1 of the picture), `r` (radius, fraction of its width, default 0.11), `cue` or `at` (default: the line's start), `until` (cue), `path: [[seconds into the line, x, y], …]` to follow a moving subject, `style` to override. **Line 1 must have one from frame 0** (`check.py` errors). **Measure, never guess:** `media.py frames <project> <clip> --from <start> --to <end> --fps 1 --grid` draws a 0–1 grid on each second (with `speed`, one second of the line covers `speed` seconds of the file); Read it, write the path, then check stills |
 | `punch` | a fast zoom-in on the action with a jolt and an impact sound: `cue`/`at`, `zoom` (1.3–1.7), `x`, `y` (the point to zoom into), optional `out` (cue to zoom back); one or a list |

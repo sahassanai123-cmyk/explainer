@@ -19,6 +19,12 @@ export function templateFor(script) {
   return { documentary: "docu.html", editorial: "editorial.html", viral: "viral.html" }[script.style] || "template.html";
 }
 
+// When a cue is spoken in a timeline line (null when it is not in say).
+function line_cue(l, text) {
+  const i = l.say.indexOf(text);
+  return i >= 0 && l.charT ? l.charT[i] : null;
+}
+
 // Hand adjustments for one video size. A documentary is exported in several sizes, so its
 // scenes keep one set per size ("tweaks@1920x1080"); an explainer has a single "tweaks".
 export function tweaksFor(scene, width, height, docu) {
@@ -159,6 +165,11 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
     // "moment": the second in the file where the thing happens (the goal goes in). A scene is
     // usually shorter than its clip, and played from the top it would end before that moment, so
     // the part shown is picked to reach it about 60% into the scene, then hold its last frame.
+    // "momentCue" (viral): the moment lands exactly when that word is spoken
+    if (s.moment != null && s.momentCue && s.start == null && line_cue(l, s.momentCue) != null) {
+      s.start = +Math.max(0, s.moment - (line_cue(l, s.momentCue) - l.start) * speed).toFixed(2);
+      if (s.loop == null) s.loop = false;
+    }
     if (s.moment != null && s.start == null) {
       const len = probe(src).duration || Infinity, show = (l.end - l.start + 0.3) * speed;
       s.start = +Math.max(0, Math.min(s.moment - show * 0.6, len - show)).toFixed(2);

@@ -454,7 +454,27 @@ def check_viral(project, profile, script):
             if clip_len and b - a < show - 0.4 and not s.get("freeze") and not s.get("loop"):
                 warnings.append(f"{where}: {m} has only {b - a:.1f}s from {a:.1f}s for about {show:.1f}s of scene; "
                                 "the picture stops early (cut a longer clip, slow it down, or shorten the line)")
+            if s.get("momentCue") and s.get("moment") is not None and s.get("start") is None:
+                if s["momentCue"] not in say:
+                    errors.append(f"{where}: momentCue \"{s['momentCue']}\" is not in say")
+                else:
+                    a = max(0.0, float(s["moment"]) - say.index(s["momentCue"]) / cps * speed)
+                    b = min(clip_len, a + show)
+            fr = s.get("freeze")
+            if isinstance(fr, dict) and fr.get("cue") in say and s.get("moment") is not None:
+                at = a + say.index(fr["cue"]) / cps * speed
+                if at < float(s["moment"]) - 0.1:
+                    errors.append(f"{where}: freeze lands about {at:.1f}s in the file, before the moment ({s['moment']}s): "
+                                  "the key action would never show; freeze on a later word")
             used.setdefault(m, []).append((n, a, b))
+    # nothing skipped: back-to-back lines on one clip should run on without a jump, so the key
+    # action (the punch, the jump, the save) is never cut out between two shots
+    flat = [(n, m, a, b) for m, spans in used.items() for (n, a, b) in spans]
+    flat.sort()
+    for (n1, m1, a1, b1), (n2, m2, a2, b2) in zip(flat, flat[1:]):
+        if m1 == m2 and n2 == n1 + 1 and 0.5 < a2 - b1 < 6:
+            warnings.append(f"lines {n1}-{n2} skip {b1:.1f}-{a2:.1f}s of {m2}: Read that part of the frames sheet; "
+                            "if the key action is there, show it (stretch a line, slow it, or add a line)")
     # no footage shown twice: the same seconds of the same file on two lines
     for m, spans in used.items():
         for i in range(len(spans)):
