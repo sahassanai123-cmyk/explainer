@@ -1,6 +1,6 @@
 """Compose a music bed for a viral clip: generated here from code, so no one owns it.
 
-    python music.py <project_dir> [--total <seconds>] [--out <file.wav>] [--mood <mood>]
+    python music.py <project_dir> [--total <seconds>] [--out <file.wav>] [--mood <mood>] [--voice <voice.wav>]
 
 The mood comes from script.json "music" (default "warm"):
     warm      major chords, soft pads and a gentle pluck (kindness, cute animals, happy endings)
@@ -191,7 +191,7 @@ def main():
         mix = compose(total, mood, seed)
         rms = np.sqrt(np.mean(mix ** 2)) or 1
         mix *= 10 ** (BED_DB / 20) / rms
-        duck = voice_envelope(build / "voice.wav", len(mix))
+        duck = voice_envelope(Path(opt("--voice") or build / "voice.wav"), len(mix))
         mix *= (10 ** (DUCK_DB * duck / 20))[:, None]
     pcm = (np.clip(mix, -1, 1) * 32767).astype(np.int16)
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -128,7 +128,7 @@ if (stills) {
   let music = null;
   if (script.style === "viral" && script.music !== "none") {
     music = path.join(BUILD, "music.wav");
-    const mu = spawnSync("python", [path.join(ENGINE, "music.py"), PROJECT, "--total", String(timeline.total), "--out", music], { stdio: "inherit" });
+    const mu = spawnSync("python", [path.join(ENGINE, "music.py"), PROJECT, "--total", String(timeline.total), "--out", music, "--voice", voice], { stdio: "inherit" });
     if (mu.status !== 0) throw new Error("music.py failed");
   }
   const tracks = [voice, path.join(BUILD, "sfx.wav"), ...(withSongs ? [songs] : []), ...(music ? [music] : [])];

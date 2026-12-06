@@ -137,10 +137,10 @@ function buildMark(wrap, box, line, m) {
     c.style.filter = glow;
     svg.appendChild(c);
     if (st.kind === "ring") {
-      const echo = svgEl("circle", { cx: 0, cy: 0, r, fill: "none", stroke: st.color, "stroke-width": 5 });
+      const echo = svgEl("circle", { cx: 0, cy: 0, r, fill: "none", stroke: st.color, "stroke-width": 5, opacity: 0 });
       svg.appendChild(echo);
       for (let k = 0; t0 + 0.3 + k * 0.9 < t1; k++)
-        tl.fromTo(echo, { attr: { r }, opacity: 0.9 }, { attr: { r: r * 1.6 }, opacity: 0, duration: 0.8, ease: "power1.out" }, t0 + 0.3 + k * 0.9);
+        tl.fromTo(echo, { attr: { r }, opacity: 0.9 }, { attr: { r: r * 1.6 }, opacity: 0, duration: 0.8, ease: "power1.out", immediateRender: false }, t0 + 0.3 + k * 0.9);
     }
     node.appendChild(svg);
     const len = 2 * Math.PI * r;
@@ -196,7 +196,8 @@ function loadMedia(data) {
 // above and below; a tall clip or a close-up ("fit": "cover") fills the screen around its focus.
 function shotBox(s) {
   const nat = MEDIA_SIZE[s.mediaUrl] || { w: 16, h: 9 };
-  const wide = s.fit !== "cover" && (s.fit === "wide" || (nat.w / nat.h > 1.05 && !s.closeup));
+  // viral clips keep the whole frame (the action is often small in a wide shot); "fit": "cover" fills
+  const wide = s.fit !== "cover" && (s.fit === "wide" || nat.w / nat.h > 1.05);
   if (wide) {
     const w = DW, h = DW * nat.h / nat.w;
     return { x: 0, y: Math.max(0, BAND_Y - h / 2), w, h, wide: true };
@@ -228,9 +229,13 @@ function footage(scene, line, s) {
   const wrap = el("div", "shot" + (box.wide ? " band" : ""));
   Object.assign(wrap.style, box.wide ? { left: 0, top: 0, width: box.w + "px", height: box.h + "px" }
     : { left: box.x + "px", top: box.y + "px", width: box.w + "px", height: box.h + "px" });
+  // the punch-ins zoom a layer of their own: two tweens on one scale fight when seeking
+  const zoom = el("div", "");
+  Object.assign(zoom.style, { position: "absolute", inset: 0 });
   const img = el("img");
   img.src = src;
-  wrap.appendChild(img);
+  zoom.appendChild(img);
+  wrap.appendChild(zoom);
   frame.appendChild(wrap);
   scene.appendChild(frame);
   if (s.frames) playFrames([img, back], line, s);
@@ -243,10 +248,10 @@ function footage(scene, line, s) {
   for (const p of [].concat(s.punch || [])) {
     const t = when(line, p, line.start);
     const z = p.zoom || 1.45;
-    tl.set(wrap, { transformOrigin: `${(p.x ?? fo.x) * 100}% ${(p.y ?? fo.y) * 100}%` }, t);
-    tl.to(wrap, { scale: z, duration: 5 * F, ease: "power3.out" }, t);
+    tl.set(zoom, { transformOrigin: `${(p.x ?? fo.x) * 100}% ${(p.y ?? fo.y) * 100}%` }, t);
+    tl.to(zoom, { scale: z, duration: 5 * F, ease: "power3.out" }, t);
     tl.fromTo(scene, { x: 0 }, { keyframes: [{ x: -10, duration: F }, { x: 8, duration: F }, { x: -4, duration: F }, { x: 0, duration: F }] }, t);
-    if (p.out != null) tl.to(wrap, { scale: 1.05, duration: 8 * F, ease: "power2.inOut" }, when(line, typeof p.out === "object" ? p.out : { cue: p.out }, line.end));
+    if (p.out != null) tl.to(zoom, { scale: 1, duration: 8 * F, ease: "power2.inOut" }, when(line, typeof p.out === "object" ? p.out : { cue: p.out }, line.end));
     sfx("impact", t, 0.8);
   }
   // freeze: the picture stops on the cue with a white flash
@@ -254,11 +259,11 @@ function footage(scene, line, s) {
     const t = when(line, s.freeze, null);
     const fl = el("div", "flash");
     scene.appendChild(fl);
-    tl.fromTo(fl, { opacity: 0.85 }, { opacity: 0, duration: 8 * F, ease: "power2.out" }, t);
+    tl.fromTo(fl, { opacity: 0.85 }, { opacity: 0, duration: 8 * F, ease: "power2.out", immediateRender: false }, t);
     tl.to(img, { filter: "saturate(1.4) contrast(1.15)", duration: 4 * F }, t);
     sfx("boom_low", t, 0.9);
   }
-  for (const m of [].concat(s.mark || [])) buildMark(wrap, { w: box.w, h: box.h }, line, m);
+  for (const m of [].concat(s.mark || [])) buildMark(zoom, { w: box.w, h: box.h }, line, m);
   return box;
 }
 
@@ -324,7 +329,8 @@ function captions(data, boxes) {
       if (w > maxW) d.style.fontSize = size * maxW / w + "px";
       const t0 = line.charT[Math.min(line.charT.length - 1, c.at)];
       const t1 = k + 1 < parts.length ? line.charT[Math.min(line.charT.length - 1, parts[k + 1].at)] : line.end;
-      tl.fromTo(d, { opacity: 1, scale: 0.78 }, { scale: 1, duration: 4 * F, ease: "back.out(2.4)" }, t0);
+      tl.set(d, { opacity: 1 }, t0);
+      tl.fromTo(d, { scale: 0.78 }, { scale: 1, duration: 4 * F, ease: "back.out(2.4)", immediateRender: false }, t0);
       tl.set(d, { opacity: 0 }, Math.max(t0 + F, t1));
     });
   });
@@ -365,7 +371,7 @@ function likeEnding(scene, line, s) {
   const t0 = when(line, lk, line.start + 0.2);
   const d = 230;
   const box = el("div", "like");
-  box.style.top = (lk.y || 1180) + "px";
+  box.style.top = (lk.y || 1260) + "px";
   box.style.marginLeft = -d / 2 + "px";
   const btn = el("div", "btn", THUMB("none", "#1d6bf3"));
   Object.assign(btn.style, { width: d + "px", height: d + "px" });
@@ -400,7 +406,7 @@ function likeEnding(scene, line, s) {
   tl.to(btn, { boxShadow: "0 18px 50px rgba(0,0,0,0.6), 0 0 0 22px rgba(29,107,243,0.45)", duration: 6 * F }, tap);
   sparks.forEach((sp, k) => {
     const a = k / sparks.length * Math.PI * 2;
-    tl.fromTo(sp, { opacity: 1, x: 0, y: 0, scale: 1 }, { x: Math.cos(a) * 230, y: Math.sin(a) * 230, scale: 0.2, opacity: 0, duration: 16 * F, ease: "power2.out" }, tap);
+    tl.fromTo(sp, { opacity: 1, x: 0, y: 0, scale: 1 }, { x: Math.cos(a) * 230, y: Math.sin(a) * 230, scale: 0.2, opacity: 0, duration: 16 * F, ease: "power2.out", immediateRender: false }, tap);
   });
   sfx("click", tap, 0.8);
   sfx("ding", tap + 2 * F, 0.9);

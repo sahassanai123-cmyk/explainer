@@ -364,6 +364,125 @@ def check_editorial(project, profile, script):
     return errors, warnings, chars, est
 
 
+# Viral-footage stories (script.json "style": "viral"): one real story told over its own footage,
+# 9:16, about a minute, a mark on the subject from the first frame and a like-button ending.
+VIRAL_SCENES = ("clip", "photo")
+VIRAL_MUSIC = ("warm", "playful", "tense", "epic", "none")
+VIRAL_MAX_SEC = 90   # a Facebook Reel's limit; the target is about 58 s
+
+
+def viral_cues(s):
+    """(what, cue text) for every spoken cue a viral scene waits for."""
+    out = []
+    for key in ("mark", "punch", "sfx"):
+        for o in s.get(key) if isinstance(s.get(key), list) else [s.get(key)] if s.get(key) else []:
+            if isinstance(o, dict):
+                if o.get("cue"):
+                    out.append((key, o["cue"]))
+                u = o.get("until") if key == "mark" else o.get("out")
+                if isinstance(u, str):
+                    out.append((f"{key} end", u))
+    for key in ("freeze", "like"):
+        o = s.get(key)
+        if isinstance(o, dict) and o.get("cue"):
+            out.append((key, o["cue"]))
+    return out
+
+
+def check_viral(project, profile, script):
+    errors, warnings = [], []
+    project = Path(project)
+    lines = script.get("lines", [])
+    src_file = project / "media" / "sources.json"
+    sources = json.loads(src_file.read_text(encoding="utf-8")) if src_file.is_file() else {}
+    cps = profile["tts"].get("chars_per_sec", 13)
+    if script.get("music", "warm") not in VIRAL_MUSIC:
+        errors.append(f"music {script.get('music')!r}: use one of {', '.join(VIRAL_MUSIC)}")
+    used = {}        # media file -> [(line, from, to)] seconds of the file shown
+    not_cc = set()
+    for n, line in enumerate(lines, 1):
+        say, s = line.get("say", ""), line.get("scene", {})
+        where, t = f"line {n}", s.get("type")
+        if not say:
+            errors.append(f"{where}: needs say")
+        if profile.get("say_thai_only"):
+            for phrase, hint in latin_problems(say, profile.get("say_glossary", {})):
+                fix = f"write it as \"{hint}\"" if hint else "write how it sounds in Thai"
+                errors.append(f"{where}: say has English \"{phrase}\"; {fix}")
+        warnings += corrected_spellings(line, profile.get("say_fixes", {}), where)
+        if t not in VIRAL_SCENES:
+            errors.append(f"{where}: unknown scene type {t!r}; use one of {', '.join(VIRAL_SCENES)}")
+            continue
+        for what, c in viral_cues(s):
+            if c not in say:
+                errors.append(f"{where}: {what} cue \"{c}\" is not in say")
+        for m in s.get("mark") if isinstance(s.get("mark"), list) else [s.get("mark")] if s.get("mark") else []:
+            pts = m.get("path") or [[0, m.get("x", 0.5), m.get("y", 0.5)]]
+            if any(not (0 <= p[1] <= 1 and 0 <= p[2] <= 1) for p in pts):
+                errors.append(f"{where}: mark x/y must be 0-1 of the picture")
+        speed = float(s.get("speed") or 1)
+        if not 0.25 <= speed <= 3:
+            errors.append(f"{where}: speed {speed}; use 0.25-3 (0.5 = slow motion)")
+        sec = len(say) / cps
+        if sec > 6.5:
+            warnings.append(f"{where}: about {sec:.0f}s on one shot; split the line so the picture changes every 2-5 s")
+        m = s.get("media")
+        if not m:
+            errors.append(f"{where}: no footage yet: {s.get('missing') or 'add a clip'}")
+            continue
+        if not media_ok(project / m):
+            errors.append(f"{where}: {m} is missing or not readable")
+            continue
+        src = sources.get(m)
+        if not src:
+            errors.append(f"{where}: {m} has no source in media/sources.json")
+        elif src.get("kind") == "clip" and "creative commons" not in (src.get("license") or "").lower():
+            not_cc.add(src.get("credit") or src.get("url") or m)
+        if Path(m).suffix.lower() in VIDEO:
+            size = media_size(project / m)
+            if size and max(size) < 1000:
+                warnings.append(f"{where}: {m} is only {size[0]}x{size[1]}; it will look soft, find a bigger copy")
+            clip_len = media_duration(project / m) or 0
+            show = sec * speed
+            if s.get("start") is not None:
+                a = float(s["start"])
+            elif s.get("moment") is not None:
+                a = max(0.0, min(float(s["moment"]) - show * 0.6, clip_len - show))
+            else:
+                a = 0.0
+            b = min(clip_len, float(s["end"])) if s.get("end") is not None else min(clip_len, a + show)
+            if clip_len and b - a < show - 0.4 and not s.get("freeze") and not s.get("loop"):
+                warnings.append(f"{where}: {m} has only {b - a:.1f}s from {a:.1f}s for about {show:.1f}s of scene; "
+                                "the picture stops early (cut a longer clip, slow it down, or shorten the line)")
+            used.setdefault(m, []).append((n, a, b))
+    # no footage shown twice: the same seconds of the same file on two lines
+    for m, spans in used.items():
+        for i in range(len(spans)):
+            for j in range(i + 1, len(spans)):
+                (n1, a1, b1), (n2, a2, b2) = spans[i], spans[j]
+                if min(b1, b2) - max(a1, a2) > 0.3:
+                    warnings.append(f"lines {n1} and {n2} show the same seconds of {m} "
+                                    f"({max(a1, a2):.1f}-{min(b1, b2):.1f}s); every shot should be new footage")
+    if lines:
+        first = lines[0].get("scene", {})
+        marks = first.get("mark") if isinstance(first.get("mark"), list) else [first.get("mark")] if first.get("mark") else []
+        if not any(not mk.get("cue") and float(mk.get("at") or 0) <= 0.2 for mk in marks):
+            errors.append("line 1: needs a \"mark\" on the subject from the first frame (no cue, \"at\" 0)")
+        if not lines[-1].get("scene", {}).get("like"):
+            errors.append(f"line {len(lines)}: the last line needs \"like\" (the like-button ending)")
+    if not_cc:
+        warnings.append(f"footage not under Creative Commons from: {', '.join(sorted(not_cc))}; the owner may claim "
+                        "or block the video (prefer CC clips: media.py yt --cc)")
+    chars = sum(len(l.get("say", "")) for l in lines) + max(0, len(lines) - 1)
+    est = chars / cps + 1.5
+    if est > VIRAL_MAX_SEC:
+        errors.append(f"about {est:.0f}s: longer than {VIRAL_MAX_SEC}s; cut lines")
+    target = script.get("duration_sec", (profile.get("viral") or {}).get("duration_sec", 58))
+    if est <= VIRAL_MAX_SEC and abs(est - target) > 6:
+        warnings.append(f"estimated length {est:.0f}s vs target {target}s (55-60 s works best)")
+    return errors, warnings, chars, est
+
+
 def report(lines, errors, warnings, chars, est, profile):
     for w in warnings:
         print("WARN ", w)
@@ -388,6 +507,9 @@ def main():
         report(lines, errors + e, w, chars, est, profile)
     if script.get("style") == "editorial":
         e, w, chars, est = check_editorial(project, profile, script)
+        report(lines, errors + e, w, chars, est, profile)
+    if script.get("style") == "viral":
+        e, w, chars, est = check_viral(project, profile, script)
         report(lines, errors + e, w, chars, est, profile)
 
     prev = None

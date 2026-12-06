@@ -80,6 +80,9 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
   // news: a headline kept on screen ([words] in accent) under a small red kicker pill
   timeline.headline = script.headline || null;
   timeline.kicker = script.kicker || null;
+  // viral: the clip's name (picks its mark style) and the mark style it asks for
+  timeline.name = script.name || path.basename(project);
+  timeline.mark_style = script.mark_style || null;
   // how a documentary changes scenes: "tear" (paper ripped in two), "wipe" (a red swipe) or "fade"
   timeline.transition = script.transition || (timeline.look === "news" ? "wipe" : "tear");
   // words a subtitle row must never split: proper names (studio.json "names") and the
