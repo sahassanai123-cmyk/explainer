@@ -25,9 +25,9 @@
 
   /* captions: one or two words at a time, white with a heavy black outline */
   #caps { position: absolute; left: 0; right: 0; z-index: 30; }
-  .cap { position: absolute; left: 0; right: 0; text-align: center; font-weight: 900; white-space: nowrap; opacity: 0;
-    -webkit-text-stroke: 16px #000; paint-order: stroke fill; line-height: 1.2;
-    text-shadow: 0 8px 26px rgba(0,0,0,0.7); }
+  .cap { position: absolute; left: 0; right: 0; text-align: center; font-weight: 700; white-space: nowrap; opacity: 0;
+    -webkit-text-stroke: 7px #000; paint-order: stroke fill; line-height: 1.25;
+    text-shadow: 0 2px 10px rgba(0,0,0,0.6); }
   .cap .hl { color: #ffe23d; }
 
   .credit { position: absolute; z-index: 31; white-space: nowrap; color: #fff; background: rgba(0,0,0,0.55); font-weight: 400;
@@ -196,16 +196,18 @@ function loadMedia(data) {
 // above and below; a tall clip or a close-up ("fit": "cover") fills the screen around its focus.
 function shotBox(s) {
   const nat = MEDIA_SIZE[s.mediaUrl] || { w: 16, h: 9 };
-  // viral clips keep the whole frame (the action is often small in a wide shot); "fit": "cover" fills
-  const wide = s.fit !== "cover" && (s.fit === "wide" || nat.w / nat.h > 1.05);
+  // viral clips fill the tall screen, cropped around "focus" (and moved along "pan");
+  // "fit": "wide" keeps the whole frame across the middle over a blurred copy instead
+  const wide = s.fit === "wide" && nat.w / nat.h > 1.05;
   if (wide) {
     const w = DW, h = DW * nat.h / nat.w;
     return { x: 0, y: Math.max(0, BAND_Y - h / 2), w, h, wide: true };
   }
   const k = Math.max(DW / nat.w, 1920 / nat.h), w = nat.w * k, h = nat.h * k;
   const fo = s.focus || { x: 0.5, y: 0.45 };
-  const x = Math.min(0, Math.max(DW - w, DW / 2 - fo.x * w)), y = Math.min(0, Math.max(1920 - h, 1920 / 2 - fo.y * h));
-  return { x, y, w, h, wide: false };
+  const left = fx => Math.min(0, Math.max(DW - w, DW / 2 - fx * w));
+  const x = left(fo.x), y = Math.min(0, Math.max(1920 - h, 1920 / 2 - fo.y * h));
+  return { x, y, w, h, wide: false, left };
 }
 
 function footage(scene, line, s) {
@@ -239,6 +241,13 @@ function footage(scene, line, s) {
   frame.appendChild(wrap);
   scene.appendChild(frame);
   if (s.frames) playFrames([img, back], line, s);
+  // pan: [[seconds into the line, x], ...] slides the crop to keep a moving subject on screen
+  if (!box.wide && Array.isArray(s.pan) && s.pan.length) {
+    tl.set(wrap, { left: box.left(s.pan[0][1]) }, line.start);
+    for (let k = 1; k < s.pan.length; k++)
+      tl.to(wrap, { left: box.left(s.pan[k][1]), duration: Math.max(F, s.pan[k][0] - s.pan[k - 1][0]), ease: "sine.inOut" },
+        line.start + s.pan[k - 1][0]);
+  }
   // a slow push for the whole line; a quick settle on the cut (hard cuts feel punchier)
   const fo = s.focus || { x: 0.5, y: 0.5 };
   gsap.set(wrap, { transformOrigin: `${fo.x * 100}% ${fo.y * 100}%` });
@@ -284,7 +293,7 @@ function pieces(phrase) {
   }
   return out;
 }
-// chunks of about 4-11 visible characters, never across a pause (a space in say)
+// chunks of at most max visible characters, never across a pause (a space in say)
 function chunks(text, max = 11) {
   const out = [];
   for (const m of text.matchAll(/\S+/g)) {
@@ -307,13 +316,13 @@ function chunks(text, max = 11) {
 
 function captions(data, boxes) {
   const host = document.getElementById("caps");
-  const size = 92, maxW = DW - 120;
+  // subtitles: a short phrase at a time, low on the screen, like a phone clip's own captions
+  const size = 50, maxW = DW - 160;
   data.lines.forEach((line, i) => {
     const hl = [].concat(line.scene.hl || []);
     const box = boxes[i];
-    // on a wide clip the words sit on the lower part of the picture; else low in the middle
-    const y = box && box.wide ? Math.min(1500, box.y + box.h - 40) : 1330;
-    const parts = chunks(line.say);
+    const y = 1490;
+    const parts = chunks(line.say, 24);
     parts.forEach((c, k) => {
       const d = el("div", "cap");
       d.style.fontSize = size + "px";
@@ -324,13 +333,12 @@ function captions(data, boxes) {
       sp.textContent = word;
       d.appendChild(sp);
       host.appendChild(d);
-      MEASURE.font = `900 ${size}px ${getComputedStyle(document.body).fontFamily}`;
+      MEASURE.font = `700 ${size}px ${getComputedStyle(document.body).fontFamily}`;
       const w = MEASURE.measureText(word).width;
       if (w > maxW) d.style.fontSize = size * maxW / w + "px";
       const t0 = line.charT[Math.min(line.charT.length - 1, c.at)];
       const t1 = k + 1 < parts.length ? line.charT[Math.min(line.charT.length - 1, parts[k + 1].at)] : line.end;
       tl.set(d, { opacity: 1 }, t0);
-      tl.fromTo(d, { scale: 0.78 }, { scale: 1, duration: 4 * F, ease: "back.out(2.4)", immediateRender: false }, t0);
       tl.set(d, { opacity: 0 }, Math.max(t0 + F, t1));
     });
   });
@@ -371,7 +379,7 @@ function likeEnding(scene, line, s) {
   const t0 = when(line, lk, line.start + 0.2);
   const d = 230;
   const box = el("div", "like");
-  box.style.top = (lk.y || 1260) + "px";
+  box.style.top = (lk.y || 1060) + "px";
   box.style.marginLeft = -d / 2 + "px";
   const btn = el("div", "btn", THUMB("none", "#1d6bf3"));
   Object.assign(btn.style, { width: d + "px", height: d + "px" });

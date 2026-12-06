@@ -368,7 +368,7 @@ def check_editorial(project, profile, script):
 # 9:16, about a minute, a mark on the subject from the first frame and a like-button ending.
 VIRAL_SCENES = ("clip", "photo")
 VIRAL_MUSIC = ("warm", "playful", "tense", "epic", "none")
-VIRAL_MAX_SEC = 90   # a Facebook Reel's limit; the target is about 58 s
+VIRAL_MAX_SEC = 40   # the user's limit for a viral clip (2026-12-06); the target is about 36 s
 
 
 def viral_cues(s):
@@ -424,8 +424,8 @@ def check_viral(project, profile, script):
         if not 0.25 <= speed <= 3:
             errors.append(f"{where}: speed {speed}; use 0.25-3 (0.5 = slow motion)")
         sec = len(say) / cps
-        if sec > 6.5:
-            warnings.append(f"{where}: about {sec:.0f}s on one shot; split the line so the picture changes every 2-5 s")
+        if sec > 5:
+            warnings.append(f"{where}: about {sec:.0f}s on one shot; split the line so the picture changes every 2-4 s")
         m = s.get("media")
         if not m:
             errors.append(f"{where}: no footage yet: {s.get('missing') or 'add a clip'}")
@@ -477,9 +477,9 @@ def check_viral(project, profile, script):
     est = chars / cps + 1.5
     if est > VIRAL_MAX_SEC:
         errors.append(f"about {est:.0f}s: longer than {VIRAL_MAX_SEC}s; cut lines")
-    target = script.get("duration_sec", (profile.get("viral") or {}).get("duration_sec", 58))
-    if est <= VIRAL_MAX_SEC and abs(est - target) > 6:
-        warnings.append(f"estimated length {est:.0f}s vs target {target}s (55-60 s works best)")
+    target = script.get("duration_sec", (profile.get("viral") or {}).get("duration_sec", 36))
+    if est <= VIRAL_MAX_SEC and abs(est - target) > 4:
+        warnings.append(f"estimated length {est:.0f}s vs target {target}s (never over {VIRAL_MAX_SEC}s)")
     return errors, warnings, chars, est
 
 

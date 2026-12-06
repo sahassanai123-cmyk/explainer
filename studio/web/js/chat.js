@@ -112,7 +112,7 @@ const PRESETS = [
 ];
 const shapeOf = (w, h, max = 46) => { const k = max / Math.max(w, h); return `<span class="shape" style="width:${Math.round(w * k)}px;height:${Math.round(h * k)}px"></span>`; };
 const NEW_STYLES = [
-  ["viral", "ไวรัล", "ใส่หมวด เช่น สัตว์ แมว ตลก Claude หาเรื่องไวรัลแล้วตัดคลิปจริง 60 วิ"],
+  ["viral", "ไวรัล", "ใส่หมวด เช่น สัตว์ แมว ตลก Claude หาเรื่องไวรัลแล้วตัดคลิปจริง ไม่เกิน 40 วิ"],
   ["editorial", "นิตยสาร", "ประวัติศิลปิน/เพลง คอลลาจ ใส่ท่อนฮุกเพลงจริง"],
   ["documentary", "สารคดี", "ภาพและคลิปจริง ข่าว กีฬา บุคคล"],
   ["explainer", "อธิบาย", "กราฟิกวาดเคลื่อนไหว เลือกขนาดได้"],

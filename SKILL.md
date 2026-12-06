@@ -1,6 +1,6 @@
 ---
 name: explainer
-description: Make a short Thai explainer video (dark motion-graphics style, a real-photo documentary, an editorial magazine-collage music-history clip with real song hooks, or a 60-second viral-footage story that finds a viral clip by category and edits its real footage; ElevenLabs voice, synced kinetic captions and sound effects) from just a topic. Use for "/explainer <topic>", "ทำคลิปอธิบาย ...", artist or song history clips, viral animal/funny/kindness clip stories ("ทำคลิปไวรัล"), or when the user asks to change the saved video defaults (font, length, voice, colours, ending).
+description: Make a short Thai explainer video (dark motion-graphics style, a real-photo documentary, an editorial magazine-collage music-history clip with real song hooks, or a viral-footage story of at most 40 seconds that finds a viral clip by category and edits its real footage; ElevenLabs voice, synced kinetic captions and sound effects) from just a topic. Use for "/explainer <topic>", "ทำคลิปอธิบาย ...", artist or song history clips, viral animal/funny/kindness clip stories ("ทำคลิปไวรัล"), or when the user asks to change the saved video defaults (font, length, voice, colours, ending).
 ---
 
 # /explainer
@@ -549,7 +549,7 @@ Black automatically. Check every scene with `python studio/snap.py <project> <n.
 ## Viral footage stories (real viral clips, about 60 s)
 
 A fourth style: one real viral story (an animal moment, a rescue, a strange place, a kind act) told
-over its own footage, 9:16, 55–60 s. Template: `engine/viral.html`. Use it when the user asks for
+over its own footage, 9:16, **at most 40 s** (aim for about 36 s; `check.py` errors past 40). Template: `engine/viral.html`. Use it when the user asks for
 this kind of clip, names a category ("ทำคลิปไวรัล หมวดสัตว์"), or a Studio message carries
 `[สไตล์ ไวรัล]`. Inspiration: viral-clip story channels; never copy another channel's name,
 logo, graphics or edit, and never re-use another creator's already-edited version of a story.
@@ -581,8 +581,10 @@ it**. Note the second of each beat: the setup, the key action (the punch, the ju
 the reaction, the ending. A second angle or the uploader's own slow-motion replay is worth
 cutting too: replays are where the slow-motion shots come from.
 
-**3. Script.** 12–16 lines, about `(58 - 1.5) * chars_per_sec` spoken characters (≈ 700 with
-Roger). **One line = one shot of 2–5 s**; the picture changes every line.
+**3. Script.** 9–12 lines, about `(36 - 1.5) * chars_per_sec` spoken characters (≈ 420 with
+Roger). **One line = one shot of 2–4 s**; the picture changes every line. Cut the story to its
+spine: the hook, the build-up in one or two lines, the key action, the reaction, one fact about
+what happened after, the like.
 - Line 1 (the hook, 0.00 s): the key moment itself, or the tension right before it, with a `mark`
   on the subject from the first frame. Never open on the build-up.
 - Then back to the start of the story, the build-up, the key action (slowed down, punched in,
@@ -623,7 +625,8 @@ Scene types: `clip` (a video) or `photo` (a still). Fields:
 | `freeze` | `{cue}`: the picture stops on that word with a white flash and a low boom |
 | `hl` | words of `say` whose caption turns yellow (names, the key verb): one or two per line |
 | `sfx` | extra beats: `[{kind, cue, gain}]` (`growl`, `hit`, `bang`, `ding`, `whoosh`…) |
-| `fit` | `"cover"` fills the screen (for a vertical clip or a close-up); wide clips otherwise run full width across the middle over a blurred copy |
+| `focus`, `pan` | the footage **fills the whole 9:16 screen** (a 16:9 clip shows about a third of its width): `focus: {x, y}` is the point kept in the middle (0–1 of the picture; default from `media.py analyze`), `pan: [[seconds into the line, x], …]` slides the crop to follow a moving subject. Measure them from the `--grid` sheet like a mark, and check stills: the subject must stay on screen |
+| `fit` | `"wide"`: only when the action is too wide to crop (two subjects far apart): the whole frame across the middle over a blurred copy |
 | `like` | on the last line: `{cue, text}`: a like button pops in, a hand taps it, it fills and sparks |
 
 Script-level: **no music by default** (voice and sound effects only; the user turned it off).
@@ -631,14 +634,16 @@ Only when the user asks for music: `"music"`: `warm` (kindness, cute), `playful`
 (danger, a chase) or `epic` (a rescue, a fight back), composed by `engine/music.py`, nobody's
 copyright, ducked under the voice. `"mark_style"`: `neon-circle`, `red-arrow`, `yellow-circle`, `cyan-ring`,
 `pink-arrow`; **use a different one from the last viral clip** (left out, one is picked from the
-name). Captions come from `say` by themselves (1–2 words at a time, white, black outline, low on
-the picture): no `caption` field. The `@handle` pill comes from `profile.channels.viral`.
+name). Subtitles come from `say` by themselves: a short phrase at a time (up to ~24 characters,
+broken at the spaces in `say`), small white text with a thin black outline, low on the screen
+like a phone clip's own captions: no `caption` field. So put a space in `say` wherever a
+subtitle may break. The `@handle` pill comes from `profile.channels.viral`.
 
 **4. Review stop** as usual (step 4 of "Making a video"): `script.txt`, stills of every scene
 (`python studio/snap.py <project> all`, Read them: the mark on the subject, the action in frame,
 captions readable), the footage owner and licence, the estimated length and credits. A free draft:
 `python studio/voice.py <project>` then `python engine/make.py <project> --free-voice --draft`.
-Then the real voice and `make.py` as usual; the output is `<name>.mp4` (9:16 only).
+Then the real voice and `make.py` as usual; the output is `<name>.mp4` (9:16 only, at most 40 s).
 
 ## Troubleshooting
 

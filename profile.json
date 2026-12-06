@@ -237,6 +237,7 @@
     "บาร์โคล่า": "บาโคล่า"
   },
   "viral": {
-    "duration_sec": 58
+    "duration_sec": 36,
+    "max_sec": 40
   }
 }
