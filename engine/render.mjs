@@ -124,10 +124,18 @@ if (stills) {
   const songs = path.join(BUILD, "songs.wav");
   // (a voice given with --voice is the Studio's preview track, which has the hooks mixed in already)
   const withSongs = vArg < 0 && script.lines.some(l => l.song) && existsSync(songs);
+  // a viral clip's own music bed (music.py), made fresh for this timeline: no copyrighted music
+  let music = null;
+  if (script.style === "viral" && script.music !== "none") {
+    music = path.join(BUILD, "music.wav");
+    const mu = spawnSync("python", [path.join(ENGINE, "music.py"), PROJECT, "--total", String(timeline.total), "--out", music], { stdio: "inherit" });
+    if (mu.status !== 0) throw new Error("music.py failed");
+  }
+  const tracks = [voice, path.join(BUILD, "sfx.wav"), ...(withSongs ? [songs] : []), ...(music ? [music] : [])];
   const join = spawnSync("ffmpeg", [
     "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", list,
-    "-i", voice, "-i", path.join(BUILD, "sfx.wav"), ...(withSongs ? ["-i", songs] : []),
-    "-filter_complex", `${withSongs ? "[1:a][2:a][3:a]amix=inputs=3" : "[1:a][2:a]amix=inputs=2"}:normalize=0,loudnorm=I=${profile.loudness_lufs}:TP=-1:LRA=11[a]`,
+    ...tracks.flatMap(t => ["-i", t]),
+    "-filter_complex", `${tracks.map((_, k) => `[${k + 1}:a]`).join("")}amix=inputs=${tracks.length}:normalize=0,loudnorm=I=${profile.loudness_lufs}:TP=-1:LRA=11[a]`,
     "-map", "0:v", "-map", "[a]", "-c:v", "copy",
     "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
     "-frames:v", String(frames), "-shortest", "-movflags", "+faststart", out,

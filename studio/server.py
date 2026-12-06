@@ -156,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def preview_page(self, slug, version):
         style = read_json(project_dir(slug) / "script.json").get("style")
-        page = {"documentary": "docu.html", "editorial": "editorial.html"}.get(style, "template.html")
+        page = {"documentary": "docu.html", "editorial": "editorial.html", "viral": "viral.html"}.get(style, "template.html")
         html = (ENGINE / page).read_text(encoding="utf-8")
         tag = f'<script src="/api/p/{slug}/timeline.js?v={version}"></script>'
         # relative paths in the template (gsap, fonts) resolve against /engine/

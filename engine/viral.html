@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>Viral Footage Template</title>
+<style>
+  /* a viral-footage story: real clips, a blurred copy behind, short outlined captions, a mark on
+     the subject from the first frame, punch-ins, slow motion, a like-button ending */
+  :root { --font: Kanit; --mark: #39ff14; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: var(--fw, 1080px); height: var(--fh, 1920px); overflow: hidden; background: #000; }
+  body { font-family: var(--font), sans-serif; color: #fff; }
+  #stage { position: absolute; left: 0; top: 0; width: var(--dw, 1080px); height: 1920px; overflow: hidden;
+    transform: scale(var(--k, 1)); transform-origin: 0 0; background: #000; }
+  .scene { position: absolute; inset: 0; opacity: 0; overflow: hidden; }
+  .scene img.back { position: absolute; inset: -8%; width: 116%; height: 116%; object-fit: cover;
+    filter: blur(46px) brightness(0.5) saturate(1.15); }
+  /* the footage itself, sized to the displayed picture so marks and punch-ins line up with it */
+  .shot { position: absolute; overflow: visible; }
+  .shot > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .shot.band { box-shadow: 0 0 60px rgba(0,0,0,0.6); }
+  .frame { position: absolute; overflow: hidden; }
+  .mark { position: absolute; pointer-events: none; overflow: visible; }
+  .flash { position: absolute; inset: 0; background: #fff; opacity: 0; z-index: 20; }
+
+  /* captions: one or two words at a time, white with a heavy black outline */
+  #caps { position: absolute; left: 0; right: 0; z-index: 30; }
+  .cap { position: absolute; left: 0; right: 0; text-align: center; font-weight: 900; white-space: nowrap; opacity: 0;
+    -webkit-text-stroke: 16px #000; paint-order: stroke fill; line-height: 1.2;
+    text-shadow: 0 8px 26px rgba(0,0,0,0.7); }
+  .cap .hl { color: #ffe23d; }
+
+  .credit { position: absolute; z-index: 31; white-space: nowrap; color: #fff; background: rgba(0,0,0,0.55); font-weight: 400;
+    border-radius: 10px; opacity: 0; }
+  #channel-pill { position: absolute; left: 50%; transform: translateX(-50%); z-index: 31; white-space: nowrap;
+    background: rgba(13,15,18,0.7); color: rgba(255,255,255,0.85); border: 1px solid rgba(255,255,255,0.16);
+    letter-spacing: 0.03em; font-weight: 400; border-radius: 999px; }
+
+  /* the like-button ending */
+  .like { position: absolute; left: 50%; z-index: 35; display: flex; flex-direction: column; align-items: center; opacity: 0; }
+  .like .btn { position: relative; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    background: #fff; box-shadow: 0 18px 50px rgba(0,0,0,0.6), 0 0 0 12px rgba(255,255,255,0.18); }
+  .like .btn svg { width: 56%; height: 56%; }
+  .like .txt { margin-top: 26px; font-weight: 900; white-space: nowrap; -webkit-text-stroke: 14px #000; paint-order: stroke fill; }
+  .like .hand { position: absolute; width: 150px; height: 150px; opacity: 0; filter: drop-shadow(0 10px 18px rgba(0,0,0,0.6)); }
+  .like .spark { position: absolute; width: 34px; height: 34px; border-radius: 50%; opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="camera"></div><div id="caps"></div></div>
+<script src="node_modules/gsap/dist/gsap.min.js"></script>
+<script>
+const PROFILE = window.PROFILE || {};
+const FMT = PROFILE.format || { width: 1080, height: 1920 };
+const DW = Math.round(1920 * FMT.width / FMT.height);
+const K = FMT.height / 1920;
+const root = document.documentElement.style;
+root.setProperty("--fw", FMT.width + "px");
+root.setProperty("--fh", FMT.height + "px");
+root.setProperty("--dw", DW + "px");
+root.setProperty("--k", String(K));
+const FPS = (PROFILE.format && PROFILE.format.fps) || 30, F = 1 / FPS;
+const BAND_Y = 860;        // centre of a wide clip on the tall screen
+
+const tl = gsap.timeline({ paused: true });
+const renderers = [];
+const PENDING = [];
+const SFX = [];
+function sfx(kind, t, gain = 1) { SFX.push({ kind, t: Math.max(0, t), gain }); }
+
+function el(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html != null) e.innerHTML = html;
+  return e;
+}
+const svgEl = (tag, attrs) => {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  return e;
+};
+
+// When a cue is spoken in a line: "cue" text (the nth time), or "at" seconds into the line.
+function cue(line, text, nth = 0) {
+  let idx = -1;
+  for (let k = 0; k <= nth; k++) {
+    idx = text ? line.say.indexOf(text, idx + 1) : -1;
+    if (idx < 0) break;
+  }
+  return idx >= 0 ? line.charT[idx] : line.start;
+}
+const when = (line, o, dflt) => o == null ? dflt
+  : typeof o === "number" ? line.start + o
+  : o.at != null ? line.start + o.at
+  : o.cue ? cue(line, o.cue) : dflt;
+
+// ---- marks: a neon circle or an arrow on the subject ------------------------------------
+// Styles rotate from clip to clip: script.json "mark_style", else picked from the clip's name.
+const MARK_STYLES = {
+  "neon-circle":   { kind: "circle", color: "#39ff14" },
+  "red-arrow":     { kind: "arrow",  color: "#ff2b2b" },
+  "yellow-circle": { kind: "circle", color: "#ffe600" },
+  "cyan-ring":     { kind: "ring",   color: "#22e6ff" },
+  "pink-arrow":    { kind: "arrow",  color: "#ff3fa4" },
+};
+let MARK_DEFAULT = MARK_STYLES["neon-circle"];
+
+function buildMark(wrap, box, line, m) {
+  const st = { ...MARK_DEFAULT, ...(m.style ? MARK_STYLES[m.style] : {}), ...(m.kind ? { kind: m.kind } : {}), ...(m.color ? { color: m.color } : {}) };
+  const t0 = when(line, m, line.start);
+  const t1 = m.until != null ? when(line, typeof m.until === "object" ? m.until : { cue: m.until }, line.end) : line.end;
+  const r = (m.r || 0.11) * box.w;          // radius in screen units (fraction of the picture's width)
+  const size = st.kind === "arrow" ? 260 : r * 2 + 80;
+  const node = el("div", "mark");
+  Object.assign(node.style, { width: size + "px", height: size + "px", marginLeft: -size / 2 + "px", marginTop: -size / 2 + "px" });
+  const svg = svgEl("svg", { viewBox: `${-size / 2} ${-size / 2} ${size} ${size}`, width: size, height: size, overflow: "visible" });
+  const glow = `drop-shadow(0 0 14px ${st.color}) drop-shadow(0 0 4px ${st.color})`;
+  if (st.kind === "arrow") {
+    // a chunky arrow above the subject, pointing down at it, outlined in black
+    const g = svgEl("g", {});
+    const d = "M -34 -150 L 34 -150 L 34 -62 L 74 -62 L 0 0 L -74 -62 L -34 -62 Z";
+    g.appendChild(svgEl("path", { d, fill: st.color, stroke: "#111", "stroke-width": 12, "stroke-linejoin": "round", "paint-order": "stroke" }));
+    svg.appendChild(g);
+    // tip sits r above the subject's centre
+    node.style.marginTop = -size / 2 - Math.max(30, r * 0.9) + "px";
+    svg.style.overflow = "visible";
+    node.appendChild(svg);
+    node.style.filter = "drop-shadow(0 10px 16px rgba(0,0,0,0.55))";
+    tl.fromTo(g, { y: -160, opacity: 0 }, { y: 0, opacity: 1, duration: 8 * F, ease: "back.out(2)" }, t0);
+    // bob until it goes
+    const bobs = Math.max(0, Math.floor((t1 - t0 - 8 * F) / 0.5));
+    for (let k = 0; k < bobs; k++) tl.to(g, { y: k % 2 ? 0 : -26, duration: 0.5, ease: "sine.inOut" }, t0 + 8 * F + k * 0.5);
+    tl.set(g, { opacity: 0 }, t1);
+  } else {
+    const c = svgEl("circle", { cx: 0, cy: 0, r, fill: "none", stroke: st.color, "stroke-width": st.kind === "ring" ? 9 : 13,
+      "stroke-linecap": "round", transform: "rotate(-90)" });
+    c.style.filter = glow;
+    svg.appendChild(c);
+    if (st.kind === "ring") {
+      const echo = svgEl("circle", { cx: 0, cy: 0, r, fill: "none", stroke: st.color, "stroke-width": 5 });
+      svg.appendChild(echo);
+      for (let k = 0; t0 + 0.3 + k * 0.9 < t1; k++)
+        tl.fromTo(echo, { attr: { r }, opacity: 0.9 }, { attr: { r: r * 1.6 }, opacity: 0, duration: 0.8, ease: "power1.out" }, t0 + 0.3 + k * 0.9);
+    }
+    node.appendChild(svg);
+    const len = 2 * Math.PI * r;
+    c.setAttribute("stroke-dasharray", len);
+    tl.set(svg, { opacity: 1 }, t0);
+    tl.fromTo(c, { attr: { "stroke-dashoffset": len } }, { attr: { "stroke-dashoffset": 0 }, duration: 9 * F, ease: "power2.out" }, t0);
+    for (let k = 0; t0 + 9 * F + k * 0.45 < t1; k++)
+      tl.to(svg, { scale: k % 2 ? 1 : 1.07, duration: 0.45, ease: "sine.inOut", transformOrigin: "50% 50%" }, t0 + 9 * F + k * 0.45);
+    tl.fromTo(svg, { opacity: 0 }, { opacity: 1, duration: 2 * F }, t0 - F);
+    tl.set(svg, { opacity: 0 }, t1);
+  }
+  wrap.appendChild(node);
+  // where: x, y (0-1 of the picture), or a path [[seconds into the line, x, y], ...] for a moving subject
+  const pts = m.path && m.path.length ? m.path : [[0, m.x ?? 0.5, m.y ?? 0.5]];
+  tl.set(node, { left: pts[0][1] * box.w, top: pts[0][2] * box.h }, line.start);
+  for (let k = 1; k < pts.length; k++)
+    tl.to(node, { left: pts[k][1] * box.w, top: pts[k][2] * box.h, duration: Math.max(F, pts[k][0] - pts[k - 1][0]), ease: "sine.inOut" },
+      line.start + pts[k - 1][0]);
+  sfx(st.kind === "arrow" ? "whoosh_soft" : "pop", t0, 0.8);
+}
+
+// ---- footage ------------------------------------------------------------------------------
+function frameUrl(fr, i) { return fr.base + String(i + 1).padStart(5, "0") + ".jpg"; }
+function playFrames(imgs, line, s) {
+  const fr = s.frames, delay = s.delay || 0;
+  const freezeT = s.freeze ? when(line, s.freeze, null) : null;
+  let shown = -1;
+  renderers.push(() => {
+    let t = tl.time();
+    if (t < line.start - 0.5 || t > line.end + 0.5) return;
+    if (freezeT != null) t = Math.min(t, freezeT);
+    let i = Math.max(0, Math.floor((t - line.start - delay) * FPS));
+    i = s.loop ? i % fr.count : Math.min(i, fr.count - 1);
+    if (i === shown) return;
+    shown = i;
+    for (const img of imgs) { img.src = frameUrl(fr, i); PENDING.push(img.decode().catch(() => {})); }
+  });
+}
+
+const MEDIA_SIZE = {}, MEDIA_BAD = {};
+function loadMedia(data) {
+  return Promise.all(data.lines.map(l => l.scene).filter(s => s.mediaUrl).map(s => new Promise(res => {
+    if (s.frames) { MEDIA_SIZE[s.mediaUrl] = { w: s.frames.w, h: s.frames.h }; return res(); }
+    if (/\.(mp4|webm|mov|mkv|gif)$/i.test(s.media)) { MEDIA_BAD[s.mediaUrl] = true; return res(); }
+    const im = new Image();
+    im.onload = () => { MEDIA_SIZE[s.mediaUrl] = { w: im.naturalWidth, h: im.naturalHeight }; res(); };
+    im.onerror = () => { MEDIA_BAD[s.mediaUrl] = true; res(); };
+    im.src = s.mediaUrl;
+  })));
+}
+
+// The picture's box on screen: a wide clip runs the full width across the middle with the blur
+// above and below; a tall clip or a close-up ("fit": "cover") fills the screen around its focus.
+function shotBox(s) {
+  const nat = MEDIA_SIZE[s.mediaUrl] || { w: 16, h: 9 };
+  const wide = s.fit !== "cover" && (s.fit === "wide" || (nat.w / nat.h > 1.05 && !s.closeup));
+  if (wide) {
+    const w = DW, h = DW * nat.h / nat.w;
+    return { x: 0, y: Math.max(0, BAND_Y - h / 2), w, h, wide: true };
+  }
+  const k = Math.max(DW / nat.w, 1920 / nat.h), w = nat.w * k, h = nat.h * k;
+  const fo = s.focus || { x: 0.5, y: 0.45 };
+  const x = Math.min(0, Math.max(DW - w, DW / 2 - fo.x * w)), y = Math.min(0, Math.max(1920 - h, 1920 / 2 - fo.y * h));
+  return { x, y, w, h, wide: false };
+}
+
+function footage(scene, line, s) {
+  if (!s.mediaUrl || MEDIA_BAD[s.mediaUrl]) {
+    const m = el("div", "");
+    Object.assign(m.style, { position: "absolute", left: "60px", right: "60px", top: "700px", padding: "60px", textAlign: "center",
+      border: "6px dashed #ffe23d", color: "#ffe23d", fontSize: "44px", fontWeight: 700, borderRadius: "24px" });
+    m.textContent = s.missing || `ไม่มีคลิป: ${s.media || "ยังไม่ได้เลือก"}`;
+    scene.appendChild(m);
+    return null;
+  }
+  const box = shotBox(s);
+  const src = s.frames ? frameUrl(s.frames, 0) : s.mediaUrl;
+  const back = el("img", "back");
+  back.src = src;
+  scene.appendChild(back);
+  // frame: clips the picture to its box when wide; the shot inside it zooms (push + punch-ins)
+  const frame = el("div", "frame");
+  Object.assign(frame.style, box.wide ? { left: box.x + "px", top: box.y + "px", width: box.w + "px", height: box.h + "px" }
+    : { left: 0, top: 0, width: DW + "px", height: "1920px" });
+  const wrap = el("div", "shot" + (box.wide ? " band" : ""));
+  Object.assign(wrap.style, box.wide ? { left: 0, top: 0, width: box.w + "px", height: box.h + "px" }
+    : { left: box.x + "px", top: box.y + "px", width: box.w + "px", height: box.h + "px" });
+  const img = el("img");
+  img.src = src;
+  wrap.appendChild(img);
+  frame.appendChild(wrap);
+  scene.appendChild(frame);
+  if (s.frames) playFrames([img, back], line, s);
+  // a slow push for the whole line; a quick settle on the cut (hard cuts feel punchier)
+  const fo = s.focus || { x: 0.5, y: 0.5 };
+  gsap.set(wrap, { transformOrigin: `${fo.x * 100}% ${fo.y * 100}%` });
+  tl.fromTo(wrap, { scale: 1.1 }, { scale: 1.0, duration: 6 * F, ease: "power2.out" }, line.start);
+  tl.to(wrap, { scale: 1.05, duration: Math.max(F, line.end - line.start - 6 * F), ease: "none" }, line.start + 6 * F);
+  // punch-ins on the action: zoom fast around a point, hold, optionally back out
+  for (const p of [].concat(s.punch || [])) {
+    const t = when(line, p, line.start);
+    const z = p.zoom || 1.45;
+    tl.set(wrap, { transformOrigin: `${(p.x ?? fo.x) * 100}% ${(p.y ?? fo.y) * 100}%` }, t);
+    tl.to(wrap, { scale: z, duration: 5 * F, ease: "power3.out" }, t);
+    tl.fromTo(scene, { x: 0 }, { keyframes: [{ x: -10, duration: F }, { x: 8, duration: F }, { x: -4, duration: F }, { x: 0, duration: F }] }, t);
+    if (p.out != null) tl.to(wrap, { scale: 1.05, duration: 8 * F, ease: "power2.inOut" }, when(line, typeof p.out === "object" ? p.out : { cue: p.out }, line.end));
+    sfx("impact", t, 0.8);
+  }
+  // freeze: the picture stops on the cue with a white flash
+  if (s.freeze) {
+    const t = when(line, s.freeze, null);
+    const fl = el("div", "flash");
+    scene.appendChild(fl);
+    tl.fromTo(fl, { opacity: 0.85 }, { opacity: 0, duration: 8 * F, ease: "power2.out" }, t);
+    tl.to(img, { filter: "saturate(1.4) contrast(1.15)", duration: 4 * F }, t);
+    sfx("boom_low", t, 0.9);
+  }
+  for (const m of [].concat(s.mark || [])) buildMark(wrap, { w: box.w, h: box.h }, line, m);
+  return box;
+}
+
+// ---- captions: the spoken words, one or two at a time ---------------------------------------
+const SEG = new Intl.Segmenter("th", { granularity: "word" });
+const MEASURE = document.createElement("canvas").getContext("2d");
+let KEEP = [];
+const visible = s => s.replace(/[ัิ-ฺ็-๎\s]/g, "").length;
+function pieces(phrase) {
+  const spans = [];
+  for (const w of KEEP) for (let i = phrase.indexOf(w); i >= 0; i = phrase.indexOf(w, i + 1))
+    if (!spans.some(([a, b]) => i < b && i + w.length > a)) spans.push([i, i + w.length]);
+  const out = [];
+  for (const { segment, index } of SEG.segment(phrase)) {
+    const inKeep = spans.find(([a, b]) => index > a && index < b);
+    if (inKeep && out.length) out[out.length - 1].text += segment;
+    else out.push({ text: segment, at: index });
+  }
+  return out;
+}
+// chunks of about 4-11 visible characters, never across a pause (a space in say)
+function chunks(text, max = 11) {
+  const out = [];
+  for (const m of text.matchAll(/\S+/g)) {
+    let cur = null;
+    for (const p of pieces(m[0])) {
+      const at = m.index + p.at;
+      if (cur && visible(cur.text) >= 3 && visible(cur.text + p.text) > max) { out.push(cur); cur = null; }
+      cur = cur ? { text: cur.text + p.text, at: cur.at } : { text: p.text, at };
+    }
+    if (cur) {
+      // a lone short tail joins the chunk before it when that still fits
+      const prev = out[out.length - 1];
+      if (prev && visible(cur.text) <= 2 && visible(prev.text + cur.text) <= max + 2 && text.slice(prev.at, cur.at).indexOf(" ") < 0)
+        prev.text += cur.text;
+      else out.push(cur);
+    }
+  }
+  return out;
+}
+
+function captions(data, boxes) {
+  const host = document.getElementById("caps");
+  const size = 92, maxW = DW - 120;
+  data.lines.forEach((line, i) => {
+    const hl = [].concat(line.scene.hl || []);
+    const box = boxes[i];
+    // on a wide clip the words sit on the lower part of the picture; else low in the middle
+    const y = box && box.wide ? Math.min(1500, box.y + box.h - 40) : 1330;
+    const parts = chunks(line.say);
+    parts.forEach((c, k) => {
+      const d = el("div", "cap");
+      d.style.fontSize = size + "px";
+      d.style.top = y - size * 0.6 + "px";
+      const word = c.text.trim();
+      const isHl = hl.some(h => word.includes(h) || h.includes(word));
+      const sp = el("span", isHl ? "hl" : "");
+      sp.textContent = word;
+      d.appendChild(sp);
+      host.appendChild(d);
+      MEASURE.font = `900 ${size}px ${getComputedStyle(document.body).fontFamily}`;
+      const w = MEASURE.measureText(word).width;
+      if (w > maxW) d.style.fontSize = size * maxW / w + "px";
+      const t0 = line.charT[Math.min(line.charT.length - 1, c.at)];
+      const t1 = k + 1 < parts.length ? line.charT[Math.min(line.charT.length - 1, parts[k + 1].at)] : line.end;
+      tl.fromTo(d, { opacity: 1, scale: 0.78 }, { scale: 1, duration: 4 * F, ease: "back.out(2.4)" }, t0);
+      tl.set(d, { opacity: 0 }, Math.max(t0 + F, t1));
+    });
+  });
+}
+
+// "ที่มา: ..." top right while someone else's footage is on screen
+function credits(data) {
+  const stage = document.getElementById("stage");
+  data.lines.forEach(line => {
+    const who = line.scene.credit;
+    if (!who) return;
+    const c = el("div", "credit", "");
+    c.textContent = "ที่มา: " + who;
+    Object.assign(c.style, { fontSize: "28px", padding: "6px 16px 8px", right: "30px", top: "60px", maxWidth: "700px",
+      overflow: "hidden", textOverflow: "ellipsis" });
+    stage.appendChild(c);
+    tl.set(c, { opacity: 1 }, line.start);
+    tl.set(c, { opacity: 0 }, line.end);
+  });
+}
+
+function channelPill(data) {
+  if (!data.channel_handle) return;
+  const pill = el("div", "");
+  pill.id = "channel-pill";
+  pill.textContent = data.channel_handle;
+  Object.assign(pill.style, { bottom: "150px", fontSize: "30px", padding: "6px 22px 8px" });
+  document.getElementById("stage").appendChild(pill);
+}
+
+// ---- the ending: a like button pops in, a hand taps it, it fills and sparks -----------------
+const THUMB = (fill, stroke) => `<svg viewBox="0 0 64 64"><path d="M8 28h10v28H8z M22 54V30l12-20c4 0 7 3 6 8l-2 8h14c4 0 7 4 6 8l-4 16c-1 3-3 4-6 4z"
+  fill="${fill}" stroke="${stroke}" stroke-width="4" stroke-linejoin="round"/></svg>`;
+const HAND = `<svg viewBox="0 0 64 64"><path d="M24 60c-6-6-14-14-14-20 0-3 4-4 6-2l6 6V10c0-3 2-5 5-5s5 2 5 5v18c1-2 3-3 5-3 3 0 5 2 5 4 1-2 3-3 5-2 2 0 4 2 4 4 1-1 2-2 4-1 2 0 3 2 3 4v12c0 8-4 14-8 14z"
+  fill="#fff" stroke="#111" stroke-width="3.5" stroke-linejoin="round"/></svg>`;
+function likeEnding(scene, line, s) {
+  const lk = s.like === true ? {} : s.like;
+  const t0 = when(line, lk, line.start + 0.2);
+  const d = 230;
+  const box = el("div", "like");
+  box.style.top = (lk.y || 1180) + "px";
+  box.style.marginLeft = -d / 2 + "px";
+  const btn = el("div", "btn", THUMB("none", "#1d6bf3"));
+  Object.assign(btn.style, { width: d + "px", height: d + "px" });
+  const filled = el("div", "", THUMB("#1d6bf3", "#1d6bf3"));
+  Object.assign(filled.style, { position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", opacity: 0 });
+  filled.firstChild.style.width = filled.firstChild.style.height = "56%";
+  btn.appendChild(filled);
+  const txt = el("div", "txt");
+  txt.textContent = lk.text || "กดไลก์ให้หน่อยนะ";
+  txt.style.fontSize = "64px";
+  box.append(btn, txt);
+  const hand = el("div", "hand", HAND);
+  Object.assign(hand.style, { left: d * 0.55 + "px", top: d * 0.55 + "px" });
+  box.appendChild(hand);
+  const sparks = [];
+  for (let k = 0; k < 10; k++) {
+    const sp = el("div", "spark");
+    sp.style.background = ["#1d6bf3", "#ff3f6c", "#ffe23d"][k % 3];
+    sp.style.left = d / 2 - 17 + "px";
+    sp.style.top = d / 2 - 17 + "px";
+    box.appendChild(sp);
+    sparks.push(sp);
+  }
+  scene.appendChild(box);
+  tl.fromTo(box, { opacity: 0, scale: 0.3 }, { opacity: 1, scale: 1, duration: 10 * F, ease: "back.out(2.2)" }, t0);
+  sfx("pop", t0, 0.9);
+  const tap = t0 + 0.75;
+  tl.fromTo(hand, { opacity: 0, x: 160, y: 200 }, { opacity: 1, x: 0, y: 0, duration: 12 * F, ease: "power2.out" }, tap - 14 * F);
+  tl.to(hand, { scale: 0.85, duration: 3 * F, yoyo: true, repeat: 1 }, tap - 2 * F);
+  tl.to(btn, { scale: 0.88, duration: 3 * F, yoyo: true, repeat: 1 }, tap - 2 * F);
+  tl.set(filled, { opacity: 1 }, tap);
+  tl.to(btn, { boxShadow: "0 18px 50px rgba(0,0,0,0.6), 0 0 0 22px rgba(29,107,243,0.45)", duration: 6 * F }, tap);
+  sparks.forEach((sp, k) => {
+    const a = k / sparks.length * Math.PI * 2;
+    tl.fromTo(sp, { opacity: 1, x: 0, y: 0, scale: 1 }, { x: Math.cos(a) * 230, y: Math.sin(a) * 230, scale: 0.2, opacity: 0, duration: 16 * F, ease: "power2.out" }, tap);
+  });
+  sfx("click", tap, 0.8);
+  sfx("ding", tap + 2 * F, 0.9);
+  // a gentle beat after the tap
+  for (let k = 0; tap + 0.5 + k * 0.6 < line.end; k++)
+    tl.to(btn, { scale: k % 2 ? 1 : 1.06, duration: 0.6, ease: "sine.inOut" }, tap + 0.5 + k * 0.6);
+}
+
+function applyProfile(p) {
+  const font = p.font || "Kanit";
+  root.setProperty("--font", `"${font}"`);
+  const id = font.toLowerCase().replace(/\s+/g, "-");
+  const faces = [];
+  for (const w of [400, 700, 900]) {
+    faces.push(`@font-face{font-family:"${font}";font-weight:${w};src:url(node_modules/@fontsource/${id}/files/${id}-thai-${w}-normal.woff2);unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC}`);
+    faces.push(`@font-face{font-family:"${font}";font-weight:${w};src:url(node_modules/@fontsource/${id}/files/${id}-latin-${w}-normal.woff2)}`);
+  }
+  document.head.appendChild(el("style", "", faces.join("\n")));
+  return Promise.all([400, 700, 900].flatMap(w => [
+    document.fonts.load(`${w} 100px "${font}"`, "ทดสอบ"),
+    document.fonts.load(`${w} 100px "${font}"`, "Test 123"),
+  ]));
+}
+
+function pickMarkStyle(data) {
+  const names = Object.keys(MARK_STYLES);
+  if (data.mark_style && MARK_STYLES[data.mark_style]) return MARK_STYLES[data.mark_style];
+  let h = 0;
+  for (const ch of data.name || "") h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return MARK_STYLES[names[h % names.length]];
+}
+
+function build(data) {
+  KEEP = data.keep_words || [];
+  MARK_DEFAULT = pickMarkStyle(data);
+  const cam = document.getElementById("camera");
+  const boxes = [];
+  data.lines.forEach((line, i) => {
+    const scene = el("div", "scene");
+    cam.appendChild(scene);
+    tl.set(scene, { opacity: 1 }, i ? line.start : 0);
+    if (i < data.lines.length - 1) tl.set(scene, { opacity: 0 }, data.lines[i + 1].start);
+    if (i) sfx("whoosh_soft", line.start - 2 * F, 0.45);
+    const s = line.scene;
+    boxes[i] = footage(scene, line, s);
+    if (s.like) likeEnding(scene, line, s);
+    for (const e of [].concat(s.sfx || [])) sfx(e.kind, when(line, e, line.start), e.gain || 1);
+    for (const [path, tw] of Object.entries(s.tweaks || {})) {
+      let node = scene;
+      for (const k of path.split("/")) node = node && node.children[+k];
+      if (!node) continue;
+      const id = `${i}-${path.replace(/\//g, "_")}`;
+      node.setAttribute("data-tweak", id);
+      document.head.appendChild(el("style", "", `[data-tweak="${id}"]{translate:${tw.x || 0}px ${tw.y || 0}px !important;scale:${tw.s || 1} !important${tw.h ? ";opacity:0 !important" : ""}}`));
+    }
+  });
+  captions(data, boxes);
+  credits(data);
+  channelPill(data);
+  tl.set({}, {}, data.total);
+  window.SFX_EVENTS = SFX.sort((a, b) => a.t - b.t);
+}
+
+window.seekTo = function (t) {
+  tl.seek(t, false);
+  renderers.forEach(r => r());
+  return Promise.all(PENDING.splice(0));
+};
+
+window.READY = applyProfile(PROFILE)
+  .then(() => Promise.all([document.fonts.ready, loadMedia(window.TIMELINE)]))
+  .then(() => { build(window.TIMELINE); return true; });
+</script>
+</body>
+</html>

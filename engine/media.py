@@ -7,7 +7,13 @@ Where every file came from is kept in <project>/media/sources.json.
     python media.py commons <project> "<query>" [--n 8]     Wikimedia Commons search, downloads candidates
     python media.py grab    <project> <page_url> [--n 4]    the main pictures of a web page (og:image first)
     python media.py url     <project> <image_url> [--page <page_url>]
-    python media.py yt      <project> "<query>" [--n 5]     YouTube search, metadata only
+    python media.py yt      <project> "<query>" [--n 5] [--views] [--cc]
+                                                             YouTube search, metadata only; --views: most
+                                                             viewed first; --cc: Creative Commons only
+    python media.py stories <project> <category> [--n 12] [--cc]
+                                                             viral-clip story ideas for a category (animals,
+                                                             cats, dogs, funny, places, kindness, nature) or
+                                                             any words: most viewed YouTube videos, merged
     python media.py yt-sheet <project> <video_url>          storyboard contact sheet with timestamps
     python media.py clip    <project> <video_url> <start> <end>   only those seconds, muted
     python media.py song    <project> <video_url> [--title "<song>"] [--hook "<hook lyric>"]
@@ -216,12 +222,48 @@ def ytdlp(*args):
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
-def yt_search(query, n=5):
-    r = ytdlp("-J", "--flat-playlist", f"ytsearch{n}:{query}")
+# YouTube's search filters (the "sp" parameter): sort by views, Creative Commons only, or both
+_SP = {(True, False): "CAM%3D", (False, True): "EgIwAQ%3D%3D", (True, True): "CAMSAjAB"}
+
+
+def yt_search(query, n=5, views=False, cc=False):
+    if views or cc:
+        target = f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(query)}&sp={_SP[(views, cc)]}"
+        r = ytdlp("-J", "--flat-playlist", "--playlist-end", str(n), target)
+    else:
+        r = ytdlp("-J", "--flat-playlist", f"ytsearch{n}:{query}")
     if r.returncode:
         raise RuntimeError(r.stderr.strip()[-400:] or "yt-dlp failed")
     return [{"id": e.get("id"), "title": e.get("title"), "channel": e.get("channel"), "duration": e.get("duration"),
-             "url": e.get("url") or f"https://www.youtube.com/watch?v={e.get('id')}"} for e in json.loads(r.stdout).get("entries", [])]
+             "views": e.get("view_count"),
+             "url": e.get("url") or f"https://www.youtube.com/watch?v={e.get('id')}"}
+            for e in json.loads(r.stdout).get("entries", []) if e.get("id")][:n]
+
+
+# searches behind each viral category; any other words are searched as they are
+STORY_QUERIES = {
+    "animals": ["animals caught on camera incredible", "wild animal rescue caught on camera", "predator vs prey unexpected ending"],
+    "cats": ["cat saves", "cat caught on camera amazing", "hero cat"],
+    "dogs": ["dog waits for owner", "dog rescue caught on camera", "loyal dog story"],
+    "funny": ["funny animals caught on camera", "unexpected funny moment caught on camera"],
+    "places": ["strangest town in the world", "most unusual place on earth drone"],
+    "kindness": ["stranger helps caught on camera", "act of kindness caught on camera"],
+    "nature": ["nature caught on camera rare", "rare natural phenomenon caught on camera"],
+}
+
+
+def stories(category, n=12, cc=False):
+    """Story ideas for a viral clip: the most viewed videos for the category's searches, merged and
+    deduplicated, short ones (under 15 minutes) first. Verify every story before using it."""
+    seen, out = set(), []
+    for q in STORY_QUERIES.get(category.lower(), [category]):
+        for e in yt_search(q, n, views=True, cc=cc):
+            if e["id"] in seen or (e.get("duration") or 0) > 900:
+                continue
+            seen.add(e["id"])
+            out.append({**e, "query": q})
+    out.sort(key=lambda e: -(e.get("views") or 0))
+    return out[: n * 2]
 
 
 def video_id(url):
@@ -271,13 +313,20 @@ def yt_sheet(project, url):
 _CHANNELS = {}
 
 
-def yt_channel(url):
-    """The channel that posted a video, credited on screen as the clip's source (None if unknown)."""
+def yt_meta(url):
+    """Who posted a video and under which licence: {channel, license} (None when unknown)."""
     vid = video_id(url)
     if vid not in _CHANNELS:
-        r = ytdlp("--skip-download", "--no-playlist", "--print", "channel", url)
-        _CHANNELS[vid] = (r.stdout.strip().splitlines() or [None])[0] if not r.returncode else None
+        r = ytdlp("--skip-download", "--no-playlist", "--print", "%(channel,uploader)s	%(license)s", url)
+        row = (r.stdout.strip().splitlines() or [""])[0].split("	") if not r.returncode else []
+        clean = lambda v: v if v and v not in ("NA", "None") else None
+        _CHANNELS[vid] = {"channel": clean(row[0]) if row else None, "license": clean(row[1]) if len(row) > 1 else None}
     return _CHANNELS[vid]
+
+
+def yt_channel(url):
+    """The channel that posted a video, credited on screen as the clip's source (None if unknown)."""
+    return yt_meta(url)["channel"]
 
 
 def frames(project, rel, fps=2):
@@ -352,12 +401,13 @@ def clip(project, url, start, end):
         out.unlink(missing_ok=True)
         raise RuntimeError(m.stderr.strip()[-400:] or "ffmpeg failed")
     rel = out.relative_to(project).as_posix()
-    record(project, rel, url=url, kind="clip", start=float(start), end=float(end), credit=yt_channel(url))
+    meta = yt_meta(url)
+    record(project, rel, url=url, kind="clip", start=float(start), end=float(end), credit=meta["channel"], license=meta["license"])
     try:  # close-up or wide shot, for the tall format
         kind = analyze(project, [rel])[rel]
     except Exception:
         kind = None
-    return {"file": rel, "start": float(start), "end": float(end), "shot": kind}
+    return {"file": rel, "start": float(start), "end": float(end), "shot": kind, "license": meta["license"]}
 
 
 def song(project, url, title=None, hook=None):
@@ -497,6 +547,8 @@ def main(argv=None):
         return default
     try:
         n = int(opt("--n", 0)) or None
+        views, cc = "--views" in argv, "--cc" in argv
+        argv = [a for a in argv if a not in ("--views", "--cc")]
         page, as_name = opt("--page"), opt("--as")
         opt_title, opt_hook = opt("--title"), opt("--hook")
         cmd, project, *rest = argv
@@ -507,7 +559,9 @@ def main(argv=None):
         elif cmd == "url":
             out = download(project, rest[0], page=page) or {"error": "not a usable image (too small or not a picture)"}
         elif cmd == "yt":
-            out = yt_search(rest[0], n or 5)
+            out = yt_search(rest[0], n or 5, views=views, cc=cc)
+        elif cmd == "stories":
+            out = stories(rest[0], n or 12, cc=cc)
         elif cmd == "yt-sheet":
             out = yt_sheet(project, rest[0])
         elif cmd == "clip":

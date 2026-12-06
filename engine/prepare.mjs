@@ -16,7 +16,7 @@ export function loadProfile() {
 
 // The page a project is built with: real-photo documentaries have their own template.
 export function templateFor(script) {
-  return { documentary: "docu.html", editorial: "editorial.html" }[script.style] || "template.html";
+  return { documentary: "docu.html", editorial: "editorial.html", viral: "viral.html" }[script.style] || "template.html";
 }
 
 // Hand adjustments for one video size. A documentary is exported in several sizes, so its
@@ -100,6 +100,8 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
     Object.values(o).forEach(mediaUrls);
   }
   const docu = script.style === "documentary";
+  // viral: real viral footage, credited like a documentary
+  const viral = script.style === "viral";
   const editorial = script.style === "editorial";
   // media.py analyze: is a picture a close-up, and where is its subject (hand settings win)
   const analysisFile = path.join(project, "media", "analysis.json");
@@ -113,9 +115,9 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
   }
   // news: who each picture or clip came from, shown as "ที่มา: ..." (scene "source" wins)
   const srcFile = path.join(project, "media", "sources.json");
-  const sources = docu && existsSync(srcFile) ? JSON.parse(readFileSync(srcFile, "utf8")) : {};
+  const sources = (docu || viral) && existsSync(srcFile) ? JSON.parse(readFileSync(srcFile, "utf8")) : {};
   for (const l of timeline.lines) {
-    if (!docu) break;
+    if (!docu && !viral) break;
     const s = l.scene, found = [];
     for (const h of [s, ...(Array.isArray(s.items) ? s.items : [])]) {
       const c = h && h.media && creditOf(sources[h.media]);
@@ -146,7 +148,7 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
     const s = l.scene;
     // explainer "video" scenes, and documentary clip/full scenes whose media is a video
     const clipFile = s.type === "video" ? s.src
-      : (editorial || ["clip", "full", "number", "quote"].includes(s.type)) && /\.(mp4|webm|mov|mkv|gif)$/i.test(s.media || "") ? s.media : null;
+      : (editorial || viral || ["clip", "full", "number", "quote"].includes(s.type)) && /\.(mp4|webm|mov|mkv|gif)$/i.test(s.media || "") ? s.media : null;
     if (!clipFile || !existsSync(path.resolve(project, clipFile))) continue;
     ensureFfmpeg();
     const src = path.resolve(project, clipFile);
