@@ -29,7 +29,7 @@
     "duration_sec": 150,
     "channel_handle": null
   },
-  "output_dir": "~/Desktop/Explainer",
+  "output_dir": "D:/Explainer",
   "loudness_lufs": -14,
   "say_thai_only": true,
   "say_rule": "บทพูด (say) เขียนเป็นภาษาไทยล้วน คำภาษาอังกฤษให้เขียนเป็นคำอ่านทับศัพท์ เพื่อให้เสียงพากย์ออกเสียงแบบคนไทย ส่วน caption และป้ายบนจอใช้ภาษาอังกฤษตามของจริงได้",
@@ -191,7 +191,8 @@
     "Fernando Torres": "เฟร์นันโด ตอร์เรส",
     "Camp Nou": "คัมป์นู",
     "Barcelona": "บาร์เซโลน่า",
-    "Roberto Di Matteo": "โรแบร์โต้ ดิ มัตเตโอ"
+    "Roberto Di Matteo": "โรแบร์โต้ ดิ มัตเตโอ",
+    "Barcola": "บาโคล่า"
   },
   "tts": {
     "provider": "elevenlabs",
@@ -212,5 +213,26 @@
       "voice": "Charon",
       "style": "ผู้บรรยายคลิปภาษาไทย น้ำเสียงเป็นกันเอง กระชับ มีพลัง เว้นจังหวะสั้นๆ ระหว่างย่อหน้า"
     }
+  },
+  "publish": {
+    "editorial": {
+      "youtube": false,
+      "facebook": true,
+      "yt_channel": "UC9oAgNmafNeI1OcIvdElHCg",
+      "page": "1463016680233798",
+      "privacy": "public"
+    },
+    "documentary": {
+      "youtube": true,
+      "facebook": true,
+      "yt_channel": "UCQaUrzrW1HwU82y_UAiF3cg",
+      "page": "1543892415466876",
+      "privacy": "public"
+    }
+  },
+  "say_fixes": {
+    "ชาเคอร์": "ชาคัวร์",
+    "มาร์ลีย์": "มาร์เลย์",
+    "บาร์โคล่า": "บาโคล่า"
   }
 }
