@@ -155,7 +155,7 @@ async function runJob(kind, busyText, doneText, body) {
     $("statusStop").onclick = () => api(`/api/jobs/${job.id}/stop`, { method: "POST" });
     while (!job.done) {
       await new Promise(r => setTimeout(r, 800));
-      job = await api(`/api/jobs/${job.id}?since=0`);
+      job = await pollJob(job.id);
       status(kind === "voice" ? busyText : jobProgress(job, busyText), false, clip);
     }
     $("statusStop").hidden = true;

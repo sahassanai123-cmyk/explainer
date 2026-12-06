@@ -240,7 +240,7 @@ async function postDialog() {
     msg.className = "pDraftMsg"; msg.textContent = "";
     try {
       let job = await api(`/api/p/${S.slug}/post-draft`, { method: "POST" });
-      while (!job.done) { await new Promise(r => setTimeout(r, 1000)); job = await api(`/api/jobs/${job.id}?since=0`); }
+      while (!job.done) { await new Promise(r => setTimeout(r, 1000)); job = await pollJob(job.id); }
       const line = job.log.map(l => l.text).reverse().find(t => t.trim().startsWith("{"));
       if (!job.ok || !line) throw new Error(job.log.slice(-2).map(l => l.text).join(" ") || "ร่างไม่สำเร็จ");
       const nd = JSON.parse(line);
@@ -280,7 +280,7 @@ async function postDialog() {
     $("statusStop").onclick = () => api(`/api/jobs/${job.id}/stop`, { method: "POST" });
     while (!job.done) {
       await new Promise(r => setTimeout(r, 1000));
-      job = await api(`/api/jobs/${job.id}?since=0`);
+      job = await pollJob(job.id);
       status(postJobLine(job));
     }
     $("statusStop").hidden = true;

@@ -41,7 +41,18 @@ async function followJob(job, box, wait, slug = null) {
     box.scrollTop = box.scrollHeight;
     if (job.done) return job;
     await new Promise(r => setTimeout(r, 1000));
-    job = await api(`/api/jobs/${job.id}?since=0`);
+    job = await pollJob(job.id);
+  }
+}
+// one dropped request ("Failed to fetch": the server busy or the connection reset) must not end a
+// long Claude job on the page: the job goes on in the server, so keep asking for up to 2 minutes
+async function pollJob(id) {
+  for (let k = 0; ; k++) {
+    try { return await api(`/api/jobs/${id}?since=0`); }
+    catch (e) {
+      if (k >= 60 || !/fetch|network|Failed/i.test(e.message)) throw e;
+      await new Promise(r => setTimeout(r, 2000));
+    }
   }
 }
 
