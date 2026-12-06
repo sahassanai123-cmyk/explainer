@@ -59,6 +59,10 @@ const renderers = [];
 const PENDING = [];
 const SFX = [];
 function sfx(kind, t, gain = 1) { SFX.push({ kind, t: Math.max(0, t), gain }); }
+// Few sounds, on purpose (the user: far too many effects): the bottle pop, the first mark, one
+// swell-and-hit on the first key moment, and the heart. Everything else stays silent.
+const ONCE = new Set();
+function sfxOnce(group, kind, t, gain) { if (!ONCE.has(group)) { ONCE.add(group); sfx(kind, t, gain); } }
 
 function el(tag, cls, html) {
   const e = document.createElement(tag);
@@ -152,7 +156,7 @@ function buildMark(wrap, box, line, m) {
     tl.to(node, { left: pts[k][1] * box.w, top: pts[k][2] * box.h, duration: Math.max(F, pts[k][0] - pts[k - 1][0]), ease: "sine.inOut" },
       line.start + pts[k - 1][0]);
   // the arrow flies in and thuds into place; a circle draws itself with a sparkle; a ring shimmers
-  sfx(st.kind === "arrow" ? "mark_arrow" : st.kind === "ring" ? "mark_ring" : "mark_circle", Math.max(0.5, st.kind === "arrow" ? t0 - 3 * F : t0), 0.9);  // after the opening bottle pop
+  sfxOnce("mark", st.kind === "arrow" ? "mark_arrow" : st.kind === "ring" ? "mark_ring" : "mark_circle", Math.max(0.5, st.kind === "arrow" ? t0 - 3 * F : t0), 0.9);  // after the opening bottle pop
 }
 
 // ---- footage ------------------------------------------------------------------------------
@@ -270,8 +274,7 @@ function footage(scene, line, s) {
     tl.to(zoom, { scale: z, duration: 5 * F, ease: "power3.out" }, t);
     tl.fromTo(scene, { x: 0 }, { keyframes: [{ x: -10, duration: F }, { x: 8, duration: F }, { x: -4, duration: F }, { x: 0, duration: F }] }, t);
     if (p.out != null) tl.to(zoom, { scale: 1, duration: 8 * F, ease: "power2.inOut" }, when(line, typeof p.out === "object" ? p.out : { cue: p.out }, line.end));
-    sfx("riser", t - 1.2, 0.55);   // swells up into the hit
-    sfx("punch_hit", t, 0.95);
+    if (!ONCE.has("moment")) { sfx("riser", t - 1.2, 0.45); sfxOnce("moment", "punch_hit", t, 0.85); }
   }
   // freeze: the picture stops on the cue with a white flash
   if (s.freeze) {
@@ -280,11 +283,7 @@ function footage(scene, line, s) {
     scene.appendChild(fl);
     tl.fromTo(fl, { opacity: 0.85 }, { opacity: 0, duration: 8 * F, ease: "power2.out", immediateRender: false }, t);
     tl.to(img, { filter: "saturate(1.4) contrast(1.15)", duration: 4 * F }, t);
-    // one swell per moment: none when a punch just had its own
-    if (![].concat(s.punch || []).some(p => { const d = t - when(line, p, line.start); return d > -0.5 && d < 1.5; }))
-      sfx("riser", t - 1.2, 0.55);
-    sfx("freeze_hit", t, 0.9);
-    sfx("sparkle", t + 2 * F, 0.5);
+    if (!ONCE.has("moment")) { sfx("riser", t - 1.2, 0.45); sfxOnce("moment", "freeze_hit", t, 0.85); }
   }
   for (const m of [].concat(s.mark || [])) buildMark(zoom, { w: box.w, h: box.h }, line, m);
   return box;
@@ -408,7 +407,6 @@ function likeEnding(scene, line, s) {
     const ring = put(el("div", ""), 120, 120, cx, cy);
     Object.assign(ring.style, { borderRadius: "50%", border: "6px solid rgba(255,255,255,0.9)", opacity: 0 });
     tl.fromTo(ring, { opacity: 0.9, scale: 0.3 }, { opacity: 0, scale: 1.4, duration: 10 * F, ease: "power2.out", immediateRender: false }, t);
-    sfx("click", t, 0.7);
   });
   tl.to(finger, { opacity: 0, x: 120, y: 160, duration: 8 * F, ease: "power2.in" }, taps[1] + 8 * F);
   // the big heart on the second tap, tilted like a phone app's, then small hearts float up
@@ -420,8 +418,7 @@ function likeEnding(scene, line, s) {
   tl.fromTo(big, { scale: 0.2 }, { scale: 1.2, duration: 5 * F, ease: "back.out(3)", immediateRender: false }, T);
   tl.to(big, { scale: 1, duration: 4 * F, ease: "power1.out" }, T + 5 * F);
   tl.to(big, { y: -120, scale: 1.25, opacity: 0, duration: 14 * F, ease: "power1.in" }, T + 22 * F);
-  sfx("heart_pop", T, 1);
-  sfx("sparkle", T + 2 * F, 0.6);
+  sfx("heart_pop", T, 0.9);
   for (let k = 0; k < 7; k++) {
     const sz = 60 + (k * 37) % 50;
     const h = put(el("div", "", HEART(["#fe2c55", "#ff6b8b", "#ff2d55"][k % 3])), sz, sz * 0.9, cx + ((k * 53) % 160 - 80), cy + 40);
@@ -440,7 +437,6 @@ function likeEnding(scene, line, s) {
     tl.set(big2, { opacity: 1, rotation: 12 }, T2);
     tl.fromTo(big2, { scale: 0.2 }, { scale: 1.15, duration: 5 * F, ease: "back.out(3)", immediateRender: false }, T2);
     tl.to(big2, { y: -100, opacity: 0, duration: 12 * F, ease: "power1.in" }, T2 + 18 * F);
-    sfx("heart_pop", T2, 0.8);
   }
   if (lk.text) {
     const tx = put(el("div", "cap"), DW, 80, DW / 2, cy + 230);
@@ -485,7 +481,6 @@ function build(data) {
     cam.appendChild(scene);
     tl.set(scene, { opacity: 1 }, i ? line.start : 0);
     if (i < data.lines.length - 1) tl.set(scene, { opacity: 0 }, data.lines[i + 1].start);
-    if (i) sfx("swish", line.start - 2 * F, 0.5);
     const s = line.scene;
     boxes[i] = footage(scene, line, s);
     if (s.like) likeEnding(scene, line, s);

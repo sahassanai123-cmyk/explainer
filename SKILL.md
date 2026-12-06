@@ -644,11 +644,12 @@ Scene types: `clip` (a video) or `photo` (a still). Fields:
 | `like` | on the last line: `{cue, x?, y?, text?}`: a finger taps the footage twice and a red heart pops there and floats up with small hearts, like a double-tap like on TikTok. `x` (0–1, default 0.5) and `y` (pixels, default 880) place the tap; keep it off the subject's face |
 
 **Tone: exciting, "wow".** Tell it like an excited friend who cannot wait to show you: line 1 drops the viewer straight into the wildest moment with a shock or a question (ใครจะไปคิดว่า… / ดูดีๆ นะ… / นี่มันอะไรกัน!), then short punchy lines that build up (แต่แล้ว… / จู่ๆ… / และนี่คือจุดที่ทุกคนต้องอึ้ง), one wow word on the key moment (ว้าว! / โอ้โห! / เต็มๆ!), never a flat report of facts. Sound effects come by themselves (a bottle pop opens every clip; each mark, punch and freeze has its own sound); add "sfx" only for a beat the footage itself needs.
-Sound map (viral.html, takes in `engine/sfx_lib/`, made with Earshot by `sfx_lib.py`): `bottle_open`
-(cork/bottle) at 0 s on every clip; `mark_circle` (teleport/in), `mark_ring` (gem/sparkle),
-`mark_arrow` (arrow/hit) when a mark appears; `swish` on every cut; `riser` (rise/reverse) swelling
-into each `punch_hit` (hit/crit) and `freeze_hit` (boom/deep, plus `sparkle`); `heart_pop` and
-`sparkle` on the double-tap ending. The user called the old set (pop, whoosh, low boom) "ไม่ได้เรื่อง".
+Sounds (viral.html, takes in `engine/sfx_lib/`, made with Earshot by `sfx_lib.py`): **few, on
+purpose**: the user found the old set "ไม่ได้เรื่อง" and the next one (a sound on every cut, mark,
+punch, freeze and tap) far too busy. Now only: `bottle_open` (cork/bottle) at 0 s, the clip's first
+mark (`mark_arrow` arrow/hit, `mark_circle` teleport/in, `mark_ring` gem/sparkle), one `riser` into
+a hit on the first punch or freeze (`punch_hit` hit/crit, `freeze_hit` boom/deep), and `heart_pop`
+on the double-tap ending. Add a line's own `sfx` only when the footage truly needs one.
 
 Script-level: **no music by default** (voice and sound effects only; the user turned it off).
 Only when the user asks for music: `"music"`: `warm` (kindness, cute), `playful` (funny), `tense`
