@@ -420,6 +420,11 @@ def check_viral(project, profile, script):
             pts = m.get("path") or [[0, m.get("x", 0.5), m.get("y", 0.5)]]
             if any(not (0 <= p[1] <= 1 and 0 <= p[2] <= 1) for p in pts):
                 errors.append(f"{where}: mark x/y must be 0-1 of the picture")
+        if s.get("fit") not in (None, "cover", "band", "wide"):
+            errors.append(f"{where}: fit {s.get('fit')!r}; use \"band\" (or leave it out to fill the screen)")
+        for r in [s["blur"]] if isinstance(s.get("blur"), dict) else s.get("blur") or []:
+            if not (0 <= r.get("y", -1) <= 1 and 0 < r.get("h", 0) <= 1):
+                errors.append(f"{where}: blur needs y and h (0-1 of the picture)")
         speed = float(s.get("speed") or 1)
         if not 0.25 <= speed <= 3:
             errors.append(f"{where}: speed {speed}; use 0.25-3 (0.5 = slow motion)")

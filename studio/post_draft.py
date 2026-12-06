@@ -26,7 +26,7 @@ PROMPT = """เขียนข้อความโพสต์คลิปภ�
   - ตัวอย่างรูปแบบ (ดูแค่โครง ห้ามลอกเนื้อหา):
     "The Notorious B.I.G." อัลบั้มแรกชื่อ 'พร้อมจะตาย' อัลบั้มที่สองชื่อ 'ชีวิตหลังความตาย' แล้วมันวางแผงแค่ 16 วันหลังเขาถูกยิงตาย บังเอิญจริงเหรอ?
     "Eminem" แร็ปเปอร์คนแรกที่ได้ออสการ์ ทำไมคืนประกาศรางวัลเขาถึงนอนหลับอยู่ที่บ้าน? จากเด็กที่เรียนเกรดเก้าซ้ำสามปี สู่ 15 แกรมมี่ และเพลงที่ติดสถิติกินเนสส์
-- ใช้เฉพาะข้อเท็จจริงที่อยู่ในบทหรือในรายการข้อเท็จจริง ห้ามเพิ่มตัวเลขหรือข้อมูลใหม่
+{viral_rule}- ใช้เฉพาะข้อเท็จจริงที่อยู่ในบทหรือในรายการข้อเท็จจริง ห้ามเพิ่มตัวเลขหรือข้อมูลใหม่
 - ภาษาไทยที่คนไทยพูดจริง ไม่ใช้สำนวนแบบ AI เช่น "มาดูกัน!" หรือ "บอกเลยว่า"
 
 ช่อง: {channel}
@@ -40,6 +40,16 @@ PROMPT = """เขียนข้อความโพสต์คลิปภ�
 """
 
 
+# a viral clip's caption is one short hook line, in the tone of its category
+VIRAL_RULE = """- คลิปนี้เป็นคลิปไวรัล หมวด: {category} ให้ fb_caption ใช้กฎนี้แทนกฎข้างบน:
+  - บรรทัดแรกสั้นๆ ไม่เกิน 60 ตัวอักษร ได้ใจความ ชวนสงสัยว่าเกิดอะไรขึ้น ไม่เฉลยตอนจบ ปิดด้วยอีโมจิ 1-2 ตัวที่เข้ากับหมวดและเรื่อง
+  - น้ำเสียงตามหมวด: สัตว์/ธรรมชาติ ตื่นเต้นทึ่ง, แมว/หมา น่ารักอบอุ่น, ตลก ขำแซว, น้ำใจ ซึ้ง, สถานที่ แปลกน่าไป
+  - ตัวอย่างโครง (ห้ามลอกเนื้อหา): เกิดอะไรขึ้น? เมื่อลองเปิดหน้าต่างที่ -60 องศา 🥶🧊
+  - ขึ้นบรรทัดใหม่ แล้วแฮชแท็ก 3 อันตามหมวดและเรื่อง
+  - title ของ YouTube ใช้แนวเดียวกัน สั้น ไม่เกิน 60 ตัวอักษร
+"""
+
+
 def draft(project):
     project = Path(project)
     script = json.loads((project / "script.json").read_text(encoding="utf-8"))
@@ -48,7 +58,8 @@ def draft(project):
     channel = script.get("channel_handle") or script.get("channel_name") or ""
     says = "\n".join(f"{i + 1}. {l['say']}" for i, l in enumerate(script["lines"]))
     facts = "\n".join(f"- {f.get('claim')} ({f.get('source')})" for f in studio.get("facts", []) if isinstance(f, dict)) or "-"
-    prompt = PROMPT.format(script=says, facts=facts, style=style, channel=channel or "-",
+    viral_rule = VIRAL_RULE.format(category=script.get("category") or "-") if style == "viral" else ""
+    prompt = PROMPT.format(script=says, facts=facts, style=style, channel=channel or "-", viral_rule=viral_rule,
                            channel_line=f" และบรรทัดสุดท้ายชวนติดตาม {channel}" if channel else "")
     exe = server.claude_exe()
     if not exe:

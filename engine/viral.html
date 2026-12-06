@@ -23,7 +23,7 @@
   .mark { position: absolute; pointer-events: none; overflow: visible; }
   .flash { position: absolute; inset: 0; background: #fff; opacity: 0; z-index: 20; }
 
-  /* captions: one or two words at a time, white with a heavy black outline */
+  /* subtitles: a short phrase at a time, small, white with a thin black outline */
   #caps { position: absolute; left: 0; right: 0; z-index: 30; }
   .cap { position: absolute; left: 0; right: 0; text-align: center; font-weight: 700; white-space: nowrap; opacity: 0;
     -webkit-text-stroke: 7px #000; paint-order: stroke fill; line-height: 1.25;
@@ -36,14 +36,6 @@
     background: rgba(13,15,18,0.7); color: rgba(255,255,255,0.85); border: 1px solid rgba(255,255,255,0.16);
     letter-spacing: 0.03em; font-weight: 400; border-radius: 999px; }
 
-  /* the like-button ending */
-  .like { position: absolute; left: 50%; z-index: 35; display: flex; flex-direction: column; align-items: center; opacity: 0; }
-  .like .btn { position: relative; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-    background: #fff; box-shadow: 0 18px 50px rgba(0,0,0,0.6), 0 0 0 12px rgba(255,255,255,0.18); }
-  .like .btn svg { width: 56%; height: 56%; }
-  .like .txt { margin-top: 26px; font-weight: 900; white-space: nowrap; -webkit-text-stroke: 14px #000; paint-order: stroke fill; }
-  .like .hand { position: absolute; width: 150px; height: 150px; opacity: 0; filter: drop-shadow(0 10px 18px rgba(0,0,0,0.6)); }
-  .like .spark { position: absolute; width: 34px; height: 34px; border-radius: 50%; opacity: 0; }
 </style>
 </head>
 <body>
@@ -192,22 +184,32 @@ function loadMedia(data) {
   })));
 }
 
-// The picture's box on screen: a wide clip runs the full width across the middle with the blur
-// above and below; a tall clip or a close-up ("fit": "cover") fills the screen around its focus.
+// Where the picture goes. By default it fills the whole tall screen, cropped around "focus" (and
+// moved along "pan"). "fit": "band" puts it in a band across the middle (height "band", a share of
+// the screen, default 0.6) over a blurred copy, for action too wide to crop to a third of the
+// frame; the picture still fills the band, so a 16:9 clip shows about half its width there.
+// "band": 0.32 shows a 16:9 frame whole.
 function shotBox(s) {
   const nat = MEDIA_SIZE[s.mediaUrl] || { w: 16, h: 9 };
-  // viral clips fill the tall screen, cropped around "focus" (and moved along "pan");
-  // "fit": "wide" keeps the whole frame across the middle over a blurred copy instead
-  const wide = s.fit === "wide" && nat.w / nat.h > 1.05;
-  if (wide) {
-    const w = DW, h = DW * nat.h / nat.w;
-    return { x: 0, y: Math.max(0, BAND_Y - h / 2), w, h, wide: true };
-  }
-  const k = Math.max(DW / nat.w, 1920 / nat.h), w = nat.w * k, h = nat.h * k;
+  const banded = (s.fit === "band" || s.fit === "wide") && nat.w / nat.h > 0.9;
+  const ah = banded ? Math.round(1920 * Math.min(1, Math.max(0.25, s.band || 0.6))) : 1920;
+  const area = { x: 0, y: banded ? Math.max(0, Math.round(BAND_Y - ah / 2)) : 0, w: DW, h: ah };
+  const k = Math.max(area.w / nat.w, area.h / nat.h), w = nat.w * k, h = nat.h * k;
   const fo = s.focus || { x: 0.5, y: 0.45 };
-  const left = fx => Math.min(0, Math.max(DW - w, DW / 2 - fx * w));
-  const x = left(fo.x), y = Math.min(0, Math.max(1920 - h, 1920 / 2 - fo.y * h));
-  return { x, y, w, h, wide: false, left };
+  const left = fx => Math.min(0, Math.max(area.w - w, area.w / 2 - fx * w));
+  const top = Math.min(0, Math.max(area.h - h, area.h / 2 - fo.y * h));
+  return { area, x: left(fo.x), y: top, w, h, banded, left };
+}
+
+// a picture's own burned-in subtitles (or a watermark): blurred over, ours go on top
+function blurPatches(zoom, s) {
+  for (const r of [].concat(s.blur || [])) {
+    const b = el("div", "");
+    Object.assign(b.style, { position: "absolute", left: (r.x ?? 0) * 100 + "%", top: r.y * 100 + "%",
+      width: (r.w ?? 1) * 100 + "%", height: r.h * 100 + "%", backdropFilter: "blur(22px) brightness(0.85)",
+      webkitBackdropFilter: "blur(22px)" });
+    zoom.appendChild(b);
+  }
 }
 
 function footage(scene, line, s) {
@@ -219,34 +221,40 @@ function footage(scene, line, s) {
     scene.appendChild(m);
     return null;
   }
-  const box = shotBox(s);
+  const box = shotBox(s), A = box.area;
   const src = s.frames ? frameUrl(s.frames, 0) : s.mediaUrl;
   const back = el("img", "back");
   back.src = src;
   scene.appendChild(back);
-  // frame: clips the picture to its box when wide; the shot inside it zooms (push + punch-ins)
+  // frame: the area the picture fills (clips it); the shot inside zooms (push), its layer punches in
   const frame = el("div", "frame");
-  Object.assign(frame.style, box.wide ? { left: box.x + "px", top: box.y + "px", width: box.w + "px", height: box.h + "px" }
-    : { left: 0, top: 0, width: DW + "px", height: "1920px" });
-  const wrap = el("div", "shot" + (box.wide ? " band" : ""));
-  Object.assign(wrap.style, box.wide ? { left: 0, top: 0, width: box.w + "px", height: box.h + "px" }
-    : { left: box.x + "px", top: box.y + "px", width: box.w + "px", height: box.h + "px" });
+  Object.assign(frame.style, { left: A.x + "px", top: A.y + "px", width: A.w + "px", height: A.h + "px" });
+  if (box.banded) frame.style.boxShadow = "0 0 70px rgba(0,0,0,0.65)";
+  const wrap = el("div", "shot");
+  Object.assign(wrap.style, { left: box.x + "px", top: box.y + "px", width: box.w + "px", height: box.h + "px" });
   // the punch-ins zoom a layer of their own: two tweens on one scale fight when seeking
   const zoom = el("div", "");
   Object.assign(zoom.style, { position: "absolute", inset: 0 });
   const img = el("img");
   img.src = src;
   zoom.appendChild(img);
+  blurPatches(zoom, s);
   wrap.appendChild(zoom);
   frame.appendChild(wrap);
   scene.appendChild(frame);
   if (s.frames) playFrames([img, back], line, s);
   // pan: [[seconds into the line, x], ...] slides the crop to keep a moving subject on screen
-  if (!box.wide && Array.isArray(s.pan) && s.pan.length) {
+  if (Array.isArray(s.pan) && s.pan.length) {
     tl.set(wrap, { left: box.left(s.pan[0][1]) }, line.start);
     for (let k = 1; k < s.pan.length; k++)
       tl.to(wrap, { left: box.left(s.pan[k][1]), duration: Math.max(F, s.pan[k][0] - s.pan[k - 1][0]), ease: "sine.inOut" },
         line.start + s.pan[k - 1][0]);
+  }
+  // our subtitles sit over the first blurred strip, where the old ones were (if it is on screen)
+  const r = [].concat(s.blur || [])[0];
+  if (r) {
+    const y = A.y + box.y + (r.y + r.h / 2) * box.h;
+    if (y > A.y + 40 && y < A.y + A.h - 20) box.subY = y;
   }
   // a slow push for the whole line; a quick settle on the cut (hard cuts feel punchier)
   const fo = s.focus || { x: 0.5, y: 0.5 };
@@ -321,7 +329,7 @@ function captions(data, boxes) {
   data.lines.forEach((line, i) => {
     const hl = [].concat(line.scene.hl || []);
     const box = boxes[i];
-    const y = 1490;
+    const y = box && box.subY ? box.subY : box && box.banded ? Math.min(1490, box.area.y + box.area.h - 60) : 1490;
     const parts = chunks(line.say, 24);
     parts.forEach((c, k) => {
       const d = el("div", "cap");
@@ -369,58 +377,71 @@ function channelPill(data) {
   document.getElementById("stage").appendChild(pill);
 }
 
-// ---- the ending: a like button pops in, a hand taps it, it fills and sparks -----------------
-const THUMB = (fill, stroke) => `<svg viewBox="0 0 64 64"><path d="M8 28h10v28H8z M22 54V30l12-20c4 0 7 3 6 8l-2 8h14c4 0 7 4 6 8l-4 16c-1 3-3 4-6 4z"
-  fill="${fill}" stroke="${stroke}" stroke-width="4" stroke-linejoin="round"/></svg>`;
-const HAND = `<svg viewBox="0 0 64 64"><path d="M24 60c-6-6-14-14-14-20 0-3 4-4 6-2l6 6V10c0-3 2-5 5-5s5 2 5 5v18c1-2 3-3 5-3 3 0 5 2 5 4 1-2 3-3 5-2 2 0 4 2 4 4 1-1 2-2 4-1 2 0 3 2 3 4v12c0 8-4 14-8 14z"
+// ---- the ending: a finger double-taps the clip and a heart pops, as on a phone's video feed ----
+const HEART = (fill, stroke = "none", sw = 0) => `<svg viewBox="0 0 64 58" overflow="visible"><path d="M32 56C14 42 2 31 2 17 2 8 9 2 17 2c6 0 11 3 15 9 4-6 9-9 15-9 8 0 15 6 15 15 0 14-12 25-30 39z"
+  fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/></svg>`;
+const FINGER = `<svg viewBox="0 0 64 64"><path d="M24 60c-6-6-14-14-14-20 0-3 4-4 6-2l6 6V10c0-3 2-5 5-5s5 2 5 5v18c1-2 3-3 5-3 3 0 5 2 5 4 1-2 3-3 5-2 2 0 4 2 4 4 1-1 2-2 4-1 2 0 3 2 3 4v12c0 8-4 14-8 14z"
   fill="#fff" stroke="#111" stroke-width="3.5" stroke-linejoin="round"/></svg>`;
 function likeEnding(scene, line, s) {
   const lk = s.like === true ? {} : s.like;
   const t0 = when(line, lk, line.start + 0.2);
-  const d = 230;
-  const box = el("div", "like");
-  box.style.top = (lk.y || 1060) + "px";
-  box.style.marginLeft = -d / 2 + "px";
-  const btn = el("div", "btn", THUMB("none", "#1d6bf3"));
-  Object.assign(btn.style, { width: d + "px", height: d + "px" });
-  const filled = el("div", "", THUMB("#1d6bf3", "#1d6bf3"));
-  Object.assign(filled.style, { position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", opacity: 0 });
-  filled.firstChild.style.width = filled.firstChild.style.height = "56%";
-  btn.appendChild(filled);
-  const txt = el("div", "txt");
-  txt.textContent = lk.text || "กดไลก์ให้หน่อยนะ";
-  txt.style.fontSize = "64px";
-  box.append(btn, txt);
-  const hand = el("div", "hand", HAND);
-  Object.assign(hand.style, { left: d * 0.55 + "px", top: d * 0.55 + "px" });
-  box.appendChild(hand);
-  const sparks = [];
-  for (let k = 0; k < 10; k++) {
-    const sp = el("div", "spark");
-    sp.style.background = ["#1d6bf3", "#ff3f6c", "#ffe23d"][k % 3];
-    sp.style.left = d / 2 - 17 + "px";
-    sp.style.top = d / 2 - 17 + "px";
-    box.appendChild(sp);
-    sparks.push(sp);
-  }
-  scene.appendChild(box);
-  tl.fromTo(box, { opacity: 0, scale: 0.3 }, { opacity: 1, scale: 1, duration: 10 * F, ease: "back.out(2.2)" }, t0);
-  sfx("pop", t0, 0.9);
-  const tap = t0 + 0.75;
-  tl.fromTo(hand, { opacity: 0, x: 160, y: 200 }, { opacity: 1, x: 0, y: 0, duration: 12 * F, ease: "power2.out" }, tap - 14 * F);
-  tl.to(hand, { scale: 0.85, duration: 3 * F, yoyo: true, repeat: 1 }, tap - 2 * F);
-  tl.to(btn, { scale: 0.88, duration: 3 * F, yoyo: true, repeat: 1 }, tap - 2 * F);
-  tl.set(filled, { opacity: 1 }, tap);
-  tl.to(btn, { boxShadow: "0 18px 50px rgba(0,0,0,0.6), 0 0 0 22px rgba(29,107,243,0.45)", duration: 6 * F }, tap);
-  sparks.forEach((sp, k) => {
-    const a = k / sparks.length * Math.PI * 2;
-    tl.fromTo(sp, { opacity: 1, x: 0, y: 0, scale: 1 }, { x: Math.cos(a) * 230, y: Math.sin(a) * 230, scale: 0.2, opacity: 0, duration: 16 * F, ease: "power2.out", immediateRender: false }, tap);
+  const cx = (lk.x ?? 0.5) * DW, cy = lk.y || 880;      // where the taps land, on the picture
+  const host = el("div", "");
+  Object.assign(host.style, { position: "absolute", inset: 0, zIndex: 35, pointerEvents: "none" });
+  scene.appendChild(host);
+  const put = (node, w, h, x, y) => { Object.assign(node.style, { position: "absolute", width: w + "px", height: h + "px",
+    left: x - w / 2 + "px", top: y - h / 2 + "px" }); host.appendChild(node); return node; };
+  // the finger comes in from the lower right, its tip on the tap point
+  const finger = put(el("div", "", FINGER), 190, 190, cx + 60, cy + 85);
+  finger.style.filter = "drop-shadow(0 10px 18px rgba(0,0,0,0.55))";
+  finger.style.transformOrigin = "30% 10%";
+  tl.fromTo(finger, { opacity: 0, x: 260, y: 360 }, { opacity: 1, x: 0, y: 0, duration: 10 * F, ease: "power2.out" }, t0);
+  const taps = [t0 + 12 * F, t0 + 20 * F];
+  taps.forEach((t, k) => {
+    tl.to(finger, { scale: 0.86, duration: 2 * F, yoyo: true, repeat: 1, ease: "power1.inOut" }, t - 2 * F);
+    const ring = put(el("div", ""), 120, 120, cx, cy);
+    Object.assign(ring.style, { borderRadius: "50%", border: "6px solid rgba(255,255,255,0.9)", opacity: 0 });
+    tl.fromTo(ring, { opacity: 0.9, scale: 0.3 }, { opacity: 0, scale: 1.4, duration: 10 * F, ease: "power2.out", immediateRender: false }, t);
+    sfx("click", t, 0.7);
   });
-  sfx("click", tap, 0.8);
-  sfx("ding", tap + 2 * F, 0.9);
-  // a gentle beat after the tap
-  for (let k = 0; tap + 0.5 + k * 0.6 < line.end; k++)
-    tl.to(btn, { scale: k % 2 ? 1 : 1.06, duration: 0.6, ease: "sine.inOut" }, tap + 0.5 + k * 0.6);
+  tl.to(finger, { opacity: 0, x: 120, y: 160, duration: 8 * F, ease: "power2.in" }, taps[1] + 8 * F);
+  // the big heart on the second tap, tilted like a phone app's, then small hearts float up
+  const big = put(el("div", "", HEART("#fe2c55")), 300, 272, cx, cy - 40);
+  big.style.filter = "drop-shadow(0 12px 30px rgba(0,0,0,0.45))";
+  big.style.opacity = 0;
+  const T = taps[1];
+  tl.set(big, { opacity: 1, rotation: -14 }, T);
+  tl.fromTo(big, { scale: 0.2 }, { scale: 1.2, duration: 5 * F, ease: "back.out(3)", immediateRender: false }, T);
+  tl.to(big, { scale: 1, duration: 4 * F, ease: "power1.out" }, T + 5 * F);
+  tl.to(big, { y: -120, scale: 1.25, opacity: 0, duration: 14 * F, ease: "power1.in" }, T + 22 * F);
+  sfx("pop", T, 0.9);
+  sfx("ding", T + 2 * F, 0.6);
+  for (let k = 0; k < 7; k++) {
+    const sz = 60 + (k * 37) % 50;
+    const h = put(el("div", "", HEART(["#fe2c55", "#ff6b8b", "#ff2d55"][k % 3])), sz, sz * 0.9, cx + ((k * 53) % 160 - 80), cy + 40);
+    h.style.opacity = 0;
+    const t = T + 4 * F + k * 3 * F;
+    tl.set(h, { opacity: 1 }, t);
+    tl.fromTo(h, { y: 0, x: 0, rotation: (k % 2 ? 1 : -1) * 15, scale: 0.4 },
+      { y: -380 - k * 30, x: (k % 2 ? 1 : -1) * (40 + k * 12), rotation: (k % 2 ? -1 : 1) * 20, scale: 1, opacity: 0,
+        duration: 26 * F, ease: "power1.out", immediateRender: false }, t);
+  }
+  // a second double-tap a little later when the line is long enough
+  if (line.end - T > 2.2) {
+    const T2 = T + 1.4;
+    const big2 = put(el("div", "", HEART("#fe2c55")), 260, 236, cx + 110, cy - 160);
+    big2.style.opacity = 0;
+    tl.set(big2, { opacity: 1, rotation: 12 }, T2);
+    tl.fromTo(big2, { scale: 0.2 }, { scale: 1.15, duration: 5 * F, ease: "back.out(3)", immediateRender: false }, T2);
+    tl.to(big2, { y: -100, opacity: 0, duration: 12 * F, ease: "power1.in" }, T2 + 18 * F);
+    sfx("pop", T2, 0.7);
+  }
+  if (lk.text) {
+    const tx = put(el("div", "cap"), DW, 80, DW / 2, cy + 230);
+    tx.textContent = lk.text;
+    Object.assign(tx.style, { fontSize: "54px", opacity: 0 });
+    tl.set(tx, { opacity: 1 }, T);
+  }
 }
 
 function applyProfile(p) {
