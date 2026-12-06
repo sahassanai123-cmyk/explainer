@@ -176,7 +176,7 @@ async function focusNewClip() {
   $("ncTopic").focus();
 }
 
-async function createClip(topic, len, w, h, style = "explainer", chTag = "") {
+async function createClip(topic, len, w, h, style = "explainer", chTag = "", resume = null) {
   const c = await api("/api/claude");
   if (!c.loggedIn) {
     if (await ask({ title: "ยังไม่ได้เชื่อมบัญชี Claude", icon: "user", body: "<p>Claude เป็นคนเขียนบทและออกแบบฉาก ต้องเชื่อมบัญชีก่อน</p>",
@@ -194,7 +194,8 @@ async function createClip(topic, len, w, h, style = "explainer", chTag = "") {
     // a documentary always goes out in both sizes, so it carries no size of its own
     const size = style === "documentary" ? " [สไตล์ สารคดี]" : style === "editorial" ? " [สไตล์ นิตยสาร]" : style === "viral" ? " [สไตล์ ไวรัล]"
       : w === 1080 && h === 1920 ? "" : ` [ขนาด ${w}x${h}]`;
-    const job = await api("/api/chat", { method: "POST", body: { slug: null, topic, text: topic + (len ? ` (ความยาว ${len} วินาที)` : "") + size + chTag } });
+    const job = await api("/api/chat", { method: "POST", body: resume ? { slug: null, topic, resume, text: RESUME }
+      : { slug: null, topic, text: topic + (len ? ` (ความยาว ${len} วินาที)` : "") + size + chTag } });
     $("createStop").hidden = false;
     $("createStop").onclick = () => api(`/api/jobs/${job.id}/stop`, { method: "POST" });
     const done = await followJob(job, log, wait);
@@ -206,6 +207,12 @@ async function createClip(topic, len, w, h, style = "explainer", chTag = "") {
       d.textContent = part ? `สร้างคลิปค้างไว้ที่ ${part} ดูข้อความด้านบน` : "สร้างคลิปไม่สำเร็จ ดูข้อความด้านบน";
       log.appendChild(d);
       if (part) resumeButton(log, async () => { log.hidden = true; await openProject(part); sendChat(RESUME); });
+      // stopped before the script was written (a network drop, a usage limit): carry on in the same session
+      const sid = done.result?.resume;
+      if (sid) {
+        d.textContent = "สร้างคลิปค้างไว้ก่อนเขียนบท (เช่น เน็ตหลุด) กดทำต่อได้ งานที่ทำไปแล้วไม่หาย";
+        resumeButton(log, () => createClip(topic, len, w, h, style, chTag, sid));
+      }
     }
   } catch (e) {
     const d = document.createElement("div");

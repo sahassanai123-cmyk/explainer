@@ -218,7 +218,7 @@ class Handler(BaseHTTPRequestHandler):
                 slug = data.get("slug")
                 if busy(slug, "chat"):
                     return self.send(409, {"error": "Claude กำลังทำงานอยู่"})
-                return self.send(200, start_chat(slug, data["text"], data.get("topic")).view(0))
+                return self.send(200, start_chat(slug, data["text"], data.get("topic"), None if slug else data.get("resume")).view(0))
             if parts[:2] == ["api", "p"]:
                 slug, what = parts[2], parts[3]
                 project = project_dir(slug)

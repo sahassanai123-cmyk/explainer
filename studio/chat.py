@@ -18,9 +18,11 @@ def system_prompt(project):
         project=project, skill=SKILL, engine=ENGINE, studio=STUDIO, root=projects_root())
 
 
-def start_chat(slug, text, topic=None):
+def start_chat(slug, text, topic=None, resume=None):
     """A message to Claude about one clip, or (no slug) a new clip about `topic`: the topic the user
-    typed is kept in the new project's studio.json, where the start page shows it as the clip's name."""
+    typed is kept in the new project's studio.json, where the start page shows it as the clip's name.
+    resume: the session of a new clip that stopped before it had a script.json (a network drop, a
+    usage limit), to carry on where it was."""
     exe = claude_exe()
     if slug:
         project = project_dir(slug)
@@ -28,8 +30,8 @@ def start_chat(slug, text, topic=None):
         cwd, studio = project, read_json(project / "studio.json", {})
         session = studio.get("claude_session")
     else:
-        cwd, studio, session = projects_root(), None, None
-        text = ("[สร้างคลิปใหม่] " + text)
+        cwd, studio, session = projects_root(), None, resume
+        text = text if resume else ("[สร้างคลิปใหม่] " + text)
         before = {d.name for d in projects_root().iterdir() if d.is_dir()}
     cmd = [exe, "-p", "--output-format", "stream-json", "--verbose",
            "--permission-mode", "acceptEdits",
@@ -88,6 +90,9 @@ def start_chat(slug, text, topic=None):
                 proj = project_dir(name) if name else None
             except LookupError:
                 proj = None
+            if not proj and not job.result and sid:
+                # stopped before script.json was written: no project yet, but the session can go on
+                job.result = {"resume": sid, "folder": made[0] if len(made) == 1 else None}
             if proj:
                 if not job.result:
                     job.result = {"partial": proj.name}  # the start page offers to carry on there
