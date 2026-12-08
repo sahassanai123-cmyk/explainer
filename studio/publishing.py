@@ -1,13 +1,14 @@
 """Posting finished videos (engine/publish.py) and the default channel per style."""
 import json
+import re
 import subprocess
 import time
 from pathlib import Path
 
-from core import channel_defaults, ENGINE, FLAGS, project_dir, PY, read_json, SKILL, STYLES
+from core import channel_defaults, ENGINE, FLAGS, lock, project_dir, PY, read_json, SKILL, STYLES, write_json
 from jobs import start_process_job
 from projects import cover_path, covers
-from common import build_dir, load_profile
+from common import build_dir, doc_sizes, load_profile
 import publish
 
 
@@ -121,3 +122,81 @@ def save_channels(values):
             ch[s] = v or None
     p.write_text(json.dumps(profile, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     return channel_defaults(profile)
+
+
+# ---- covers: an image of the user's own, and a second try at posts whose cover did not go on ----
+COVER_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+
+
+def upload_cover(slug, data_url):
+    """Make an image the user picked the clip's cover: cropped to fill each size the clip comes in
+    (a 16:9 cover at 1280x720, YouTube's thumbnail size), saved where the covers made from a frame
+    go, so posting picks it up the same way."""
+    import base64
+    from projects import cover_path, covers
+    project = project_dir(slug)
+    script = read_json(project / "script.json")
+    m = re.match(r"data:([\w/+.-]+);base64,(.*)$", data_url or "", re.S)
+    if not m or m.group(1) not in COVER_TYPES:
+        raise RuntimeError("ใช้ได้เฉพาะรูป JPG, PNG หรือ WebP")
+    raw = base64.b64decode(m.group(2))
+    if len(raw) > 20 * 1024 * 1024:
+        raise RuntimeError("รูปใหญ่เกิน 20 MB")
+    src = build_dir(project) / f"cover-upload{COVER_TYPES[m.group(1)]}"
+    src.write_bytes(raw)
+    name = script.get("name") or slug
+    fmt = script.get("format") or load_profile().get("format") or {"width": 1080, "height": 1920}
+    for size in doc_sizes(script) or [None]:
+        w, h = map(int, size.split("x")) if size else (int(fmt["width"]), int(fmt["height"]))
+        if w > h and w > 1280:
+            w, h = 1280, 720
+        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-vf",
+                            f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}", "-frames:v", "1",
+                            "-q:v", "3", str(cover_path(project, name, size))], capture_output=True, creationflags=FLAGS)
+        if r.returncode:
+            raise RuntimeError("แปลงรูปไม่สำเร็จ: " + r.stderr.decode("utf-8", "replace")[-300:])
+    with lock(slug):
+        st = read_json(project / "studio.json", {})
+        st["cover_src"] = "upload"
+        write_json(project / "studio.json", st)
+    return {"covers": covers(slug)}
+
+
+def retry_thumbs(slug):
+    """Put the clip's cover on its posts whose cover failed (a YouTube channel verified since,
+    a Facebook token given the permission since). Each post's result is saved back in studio.json."""
+    project = project_dir(slug)
+    script = read_json(project / "script.json")
+    st = read_json(project / "studio.json", {})
+    pages = None
+    out = []
+    for post in st.get("posts", []):
+        if not post.get("thumbnail_error") or post.get("thumbnail") or not post.get("id"):
+            continue
+        cover = file_cover(project, script, project / (post.get("file") or ""))
+        row = {"platform": post["platform"], "url": post.get("url"), "where": post.get("channel") or post.get("page")}
+        try:
+            if not cover:
+                raise RuntimeError("ยังไม่มีปกของไฟล์นี้")
+            if post["platform"] == "youtube":
+                cid = publish.youtube_channel_id(post.get("channel"))
+                if not cid:
+                    raise RuntimeError(f"ยังไม่ได้เชื่อมช่อง {post.get('channel')}")
+                publish.youtube_thumbnail(post["id"], str(cover), cid)
+            else:
+                if pages is None:
+                    pages = (publish.facebook_status() or {}).get("pages") or []
+                pid = next((p["id"] for p in pages if p.get("name") == post.get("page")), None)
+                publish.facebook_cover(post["id"], str(cover), page_id=pid, waits=())
+            post["thumbnail"] = True
+            post.pop("thumbnail_error", None)
+            row["ok"] = True
+        except Exception as e:
+            post["thumbnail_error"] = str(e)
+            row["error"] = str(e)
+        out.append(row)
+    with lock(slug):
+        fresh = read_json(project / "studio.json", {})
+        fresh["posts"] = st.get("posts", [])
+        write_json(project / "studio.json", fresh)
+    return {"results": out}

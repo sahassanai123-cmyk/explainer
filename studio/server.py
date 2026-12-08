@@ -43,7 +43,7 @@ from editing import (
     add_media, candidates, replace_text, save_lines, scene_op, set_parts, set_tweaks, swap_media,
 )
 from readings import add_glossary, fix_reading, SPEAK, speak, swap_words
-from publishing import publish_batch_info, publish_info, save_channels, start_publish
+from publishing import publish_batch_info, publish_info, retry_thumbs, save_channels, start_publish, upload_cover
 from settings import (
     claude_exe, claude_login, claude_status, save_claude_model, save_eleven_key, save_gemini_key,
     settings_state,
@@ -51,6 +51,7 @@ from settings import (
 from chat import start_chat
 from viral_batch import running as viral_batch_running, start_viral_batch
 from common import ensure_ffmpeg
+from tts import pending_chars
 
 
 # ---------------------------------------------------------------- HTTP
@@ -123,6 +124,19 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/queue":
                 return self.send(200, [j.view(max(0, len(j.log) - 1)) for j in sorted(JOBS.values(), key=lambda j: j.started)
                                        if (j.kind in QUEUES or j.kind == "viralbatch") and (not j.done or time.time() - j.started < 3600)])
+            if url.path == "/api/voice-cost":
+                # what voicing several clips at once would cost: characters still to voice per clip
+                out = []
+                for slug in q.get("slug", []):
+                    try:
+                        project = project_dir(slug)
+                        script = read_json(project / "script.json")
+                        out.append({"slug": slug, "current": real_voice_current(project, script),
+                                    "elevenChars": pending_chars(project, "elevenlabs"), "chars": pending_chars(project),
+                                    "cast": bool(script.get("cast"))})
+                    except LookupError:
+                        out.append({"slug": slug, "error": "ไม่พบโปรเจกต์"})
+                return self.send(200, out)
             if url.path == "/api/publish/batch-info":
                 return self.send(200, publish_batch_info(q.get("slug", [])))
             if parts[:2] == ["api", "jobs"]:
@@ -299,6 +313,13 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(200, start_publish(slug, data).view(0))
                     except RuntimeError as e:
                         return self.send(400, {"error": str(e)})
+                if what == "cover-upload":
+                    try:
+                        return self.send(200, upload_cover(slug, data.get("data", "")))
+                    except RuntimeError as e:
+                        return self.send(400, {"error": str(e)})
+                if what == "retry-thumbs":
+                    return self.send(200, retry_thumbs(slug))
                 if what == "post-draft":
                     if busy(slug, "postdraft"):
                         return self.send(409, {"error": "Claude กำลังร่างข้อความอยู่"})

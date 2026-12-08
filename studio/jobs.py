@@ -73,10 +73,11 @@ class Line:
 
 
 EXPORTS = ("render", "draft")
-EXPORT_LINE, PUBLISH_LINE = Line(), Line()
+EXPORT_LINE, PUBLISH_LINE, VOICE_LINE = Line(), Line(), Line()
 # exports share one line (one render at a time); posts have their own, so a batch of posts
-# from the start page goes out one clip after another
-QUEUES = {**{k: EXPORT_LINE for k in EXPORTS}, "publish": PUBLISH_LINE}
+# from the start page goes out one clip after another; real voices too (one clip at a time, so
+# several clips voiced together do not hit ElevenLabs or Gemini at once)
+QUEUES = {**{k: EXPORT_LINE for k in EXPORTS}, "publish": PUBLISH_LINE, "voice": VOICE_LINE}
 
 
 def start_process_job(kind, slug, cmd, cwd=ENGINE):

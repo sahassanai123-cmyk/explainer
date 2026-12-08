@@ -279,6 +279,26 @@ def list_projects():
         thumb = (f"/files/{p.name}/{cover.name}?v={int(cover.stat().st_mtime)}" if cover
                  else f"/files/{p.name}/build/{stills[0].name}" if stills else None)
         posted = sorted({x.get("platform") for x in st.get("posts", []) if x.get("url") and not x.get("error")} - {None})
+        # the latest post per platform and place: when it went up ("at") and, for a scheduled one,
+        # when it goes public ("publish_at"); the page tells published from scheduled by the clock
+        latest = {}
+        for x in st.get("posts", []):
+            if x.get("url") and not x.get("error") and x.get("platform"):
+                latest[(x["platform"], x.get("channel") or x.get("page") or "")] = {
+                    k: x.get(k) for k in ("platform", "channel", "page", "kind", "url", "at", "publish_at", "privacy")}
+        # the finished files (not drafts), for the card's play button: name.mp4 or name-WxH.mp4
+        videos = []
+        for f in sorted(p.glob("*.mp4")):
+            if f.stem.endswith("-draft"):
+                continue
+            size = f.stem[len(name) + 1:] if f.stem.startswith(name + "-") else ""
+            w, _, h = size.partition("x")
+            label = ("แนวตั้ง" if int(h) > int(w) else "แนวนอน") if w.isdigit() and h.isdigit() else "วิดีโอ"
+            videos.append({"url": f"/files/{p.name}/{f.name}?v={int(f.stat().st_mtime)}", "label": label})
+        try:
+            voiced = real_voice_current(p, s)
+        except Exception:
+            voiced = False
         out.append({"slug": p.name, "name": name, "lines": len(s.get("lines", [])), "style": style,
                     "channel": s[own] if own in s else defaults.get(style) or "",
                     "modified": (p / "script.json").stat().st_mtime, "seconds": tl.get("total"),
@@ -286,6 +306,8 @@ def list_projects():
                     "topic": "" if (st.get("topic") or "").startswith("เลือกเรื่องไวรัลเอง") else st.get("topic") or "",
                     "title": (st.get("post_draft") or {}).get("title") or "",
                     "hook": re.sub(r"[\[\]]", "", next((l.get("caption") for l in s.get("lines", []) if l.get("caption")), "")),
-                    "thumb": thumb, "posted": posted,
-                    "mp4": any(f for f in p.glob("*.mp4") if not f.stem.endswith("-draft"))})
+                    "thumb": thumb, "posted": posted, "posts": sorted(latest.values(), key=lambda x: x.get("at") or 0),
+                    "voiced": voiced,
+                    "thumb_errors": sum(1 for x in st.get("posts", []) if x.get("thumbnail_error") and not x.get("thumbnail")),
+                    "mp4": bool(videos), "videos": videos})
     return sorted(out, key=lambda x: -x["modified"])

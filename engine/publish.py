@@ -5,6 +5,7 @@
     python publish.py youtube-default <channel_id>  the channel to upload to by default
     python publish.py youtube <video.mp4> --title "..." [--desc "..."] [--tags a,b] [--privacy private|unlisted|public]
                       [--publish-at 2026-12-05T19:00:00+07:00] [--thumb cover.jpg] [--made-for-kids] [--channel id]
+    python publish.py youtube-thumb <video_id> <cover.jpg> [--channel id]   set the thumbnail of a video already up
 
     python publish.py facebook-setup                trade facebook_app.json's user token for Page tokens
     python publish.py facebook-status               the connected Pages
@@ -209,7 +210,7 @@ def youtube_status():
         raise PublishError("ยังไม่ได้เชื่อม YouTube: รัน youtube-login ก่อน")
     chans = []
     for cid, ent in store["channels"].items():
-        row = {"id": cid, "title": ent.get("title") or cid}
+        row = {"id": cid, "title": ent.get("title") or cid, "thumbs": not ent.get("thumbs_blocked")}
         try:
             ch = _my_channel(_refresh(ent["refresh_token"]))
             if ch and ch["snippet"]["title"] != row["title"]:  # renamed on YouTube since sign-in
@@ -302,14 +303,61 @@ def youtube_upload(video, title, desc="", tags=None, privacy="private", publish_
            "privacy": result.get("status", {}).get("privacyStatus"), "publish_at": publish_at}
     if thumb and Path(thumb).is_file():
         try:
-            _request(f"https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={vid}",
-                     Path(thumb).read_bytes(),
-                     {"Authorization": f"Bearer {token}", "Content-Type": mimetypes.guess_type(str(thumb))[0] or "image/jpeg"},
-                     method="POST")
+            _set_thumbnail(vid, thumb, token, cid)
             out["thumbnail"] = True
         except PublishError as e:  # custom thumbnails need a verified channel
             out["thumbnail_error"] = str(e)
     return out
+
+
+def _thumb_blocked(e):
+    """YouTube's answer when a channel may not set custom thumbnails (it is not phone-verified)."""
+    return e.code == 403 or "permission" in str(e).lower()
+
+
+def _set_thumbnail(video_id, thumb, token, channel_id):
+    """Set a YouTube video's custom thumbnail. Remembers per channel whether YouTube allows it
+    ("thumbs_blocked" in youtube_tokens.json), so the Studio can say so before posting; a later
+    success (after the user verifies the channel) clears it."""
+    try:
+        _request(f"https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={video_id}",
+                 Path(thumb).read_bytes(),
+                 {"Authorization": f"Bearer {token}", "Content-Type": mimetypes.guess_type(str(thumb))[0] or "image/jpeg"},
+                 method="POST")
+        blocked = False
+    except PublishError as e:
+        if not _thumb_blocked(e):
+            raise
+        blocked = True
+        err = e
+    try:
+        store = _tokens()
+        ent = store["channels"].get(channel_id)
+        if ent is not None and bool(ent.get("thumbs_blocked")) != blocked:
+            if blocked:
+                ent["thumbs_blocked"] = int(time.time())
+            else:
+                ent.pop("thumbs_blocked", None)
+            _save_tokens(store)
+    except Exception:
+        pass  # the flag is only a hint; never fail the post over it
+    if blocked:
+        raise PublishError(f"{err} (ช่องนี้ยังใส่ปกเองไม่ได้: ยืนยันเบอร์โทรที่ youtube.com/verify แล้วกดลองใส่ปกอีกครั้ง)", 403)
+
+
+def youtube_thumbnail(video_id, thumb, channel=None):
+    """Set the custom thumbnail of a video already on YouTube (a retry after a failed post)."""
+    if not Path(thumb).is_file():
+        raise PublishError(f"ไม่พบไฟล์ปก {thumb}")
+    cid, ent = _channel(channel)
+    _set_thumbnail(video_id, thumb, _refresh(ent["refresh_token"]), cid)
+    return {"id": video_id, "thumbnail": True}
+
+
+def youtube_channel_id(title):
+    """The connected channel whose name is title (posts record the name), or None."""
+    want = str(title or "").strip().lower()
+    return next((cid for cid, ent in _tokens()["channels"].items() if str(ent.get("title") or "").strip().lower() == want), None)
 
 
 # ---- Facebook Page (Graph API) -------------------------------------------------------------------
@@ -621,6 +669,8 @@ def main(argv=None):
                     print(f"uploaded {pct}%", file=sys.stderr, flush=True)
             out = youtube_upload(rest[0], title, desc, tags.split(",") if tags else [], privacy, publish_at, thumb, kids,
                                  progress=progress, channel=channel)
+        elif cmd == "youtube-thumb":
+            out = youtube_thumbnail(rest[0], rest[1], channel)
         elif cmd == "batch":
             out = batch(rest[0])
         elif cmd == "facebook-setup":
