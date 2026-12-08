@@ -15,3 +15,5 @@ goto wait
 :open
 set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if exist "%CHROME%" (start "" "%CHROME%" --start-maximized --app=%URL%) else (start "" msedge --start-maximized --app=%URL%)
+rem Chrome ignores --start-maximized when it is already running: maximise the window ourselves
+powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%USERPROFILE%\.claude\skills\explainer\studio\maximize.ps1"
