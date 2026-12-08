@@ -49,7 +49,7 @@ from settings import (
     settings_state,
 )
 from chat import start_chat
-from audio import add_audio_file, audio_state, build_sfx, preview_mix, save_audio, source_peaks
+from audio import add_audio_file, audio_state, build_sfx, made_sources, preview_mix, save_audio, source_peaks
 from viral_batch import running as viral_batch_running, start_viral_batch
 from common import ensure_ffmpeg
 from tts import pending_chars
@@ -368,8 +368,12 @@ class Handler(BaseHTTPRequestHandler):
                         prep = PREPARED[slug]
                         name = read_json(project / "script.json").get("name") or slug
                         size = view_size(slug, read_json(project / "script.json"))
+                        # the sources the preview mixes (audio.made_sources), so the draft sounds as it does
+                        made = made_sources(slug)
                         cmd = ["node", "render.mjs", str(project), "--draft", "--half", "--timeline", str(prep["tl"]),
-                               "--voice", str(prep["voice_file"]), "--out", str(project / f"{name}-draft.mp4"),
+                               "--voice", str(made.get("@voice") or prep["voice_file"]),
+                               *(["--songs", str(made["@songs"])] if made.get("@songs") else []),
+                               "--out", str(project / f"{name}-draft.mp4"),
                                *(["--format", size] if size else [])]
                     else:
                         # the real voice the user picked for this clip (ElevenLabs or Gemini), kept in

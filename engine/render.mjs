@@ -3,7 +3,7 @@
 //   node render.mjs <project_dir> --draft            -> faster GPU encode, same frames
 //   node render.mjs <project_dir> --stills 1,4,9     -> build/still_<sec>.png only (quick review)
 //   node render.mjs <project_dir> --stills 4 --timeline build/preview/timeline.json   (stills on the preview voice)
-//   node render.mjs <project_dir> --draft --half --timeline <t.json> --voice <v.wav> --out <f.mp4>
+//   node render.mjs <project_dir> --draft --half --timeline <t.json> --voice <v.wav> [--songs <s.wav>] --out <f.mp4>
 //                                                    -> studio draft: half size, any voice, own file
 import { chromium } from "playwright-core";
 import { spawn, spawnSync } from "node:child_process";
@@ -121,9 +121,11 @@ if (stills) {
   const list = path.join(BUILD, "segments.txt");
   writeFileSync(list, segs.filter(Boolean).map(s => `file '${s.replace(/\\/g, "/")}'`).join("\n"));
   // song hooks (songs.py) ride on their own track when the script has any
-  const songs = path.join(BUILD, "songs.wav");
-  // (a voice given with --voice is the Studio's preview track, which has the hooks mixed in already)
-  const withSongs = vArg < 0 && script.lines.some(l => l.song) && existsSync(songs);
+  // (a voice given with --voice is the Studio's preview voice: the free one has the hooks mixed in
+  // already; with the real voice the Studio passes its hooks with --songs, as its preview plays them)
+  const sArg = process.argv.indexOf("--songs");
+  const songs = sArg > 0 ? path.resolve(process.argv[sArg + 1]) : path.join(BUILD, "songs.wav");
+  const withSongs = (sArg > 0 || vArg < 0 && script.lines.some(l => l.song)) && existsSync(songs);
   // a viral clip's own music bed (music.py), only when its script asks for one ("music": a mood);
   // off by default: the user wants voice and sound effects only
   let music = null;
