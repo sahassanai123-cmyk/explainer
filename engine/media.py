@@ -430,7 +430,7 @@ def clip(project, url, start, end):
             p.unlink(missing_ok=True)
 
     raw = media / f"{stem}.part.mp4"
-    r = ytdlp("-f", "bv*[height<=1080][ext=mp4]/bv*[height<=1080]/b", "--download-sections", f"*{start}-{end}",
+    r = ytdlp("-f", "bv*/b", "-S", "res:1080,vcodec:h264,ext:mp4", "--download-sections", f"*{start}-{end}",
               "--force-keyframes-at-cuts", "--no-playlist", "-o", str(raw), url)
     if r.returncode or not raw.exists():
         cleanup()
