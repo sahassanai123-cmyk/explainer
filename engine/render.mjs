@@ -132,11 +132,17 @@ if (stills) {
     const mu = spawnSync("python", [path.join(ENGINE, "music.py"), PROJECT, "--total", String(timeline.total), "--out", music, "--voice", voice], { stdio: "inherit" });
     if (mu.status !== 0) throw new Error("music.py failed");
   }
-  const tracks = [voice, path.join(BUILD, "sfx.wav"), ...(withSongs ? [songs] : []), ...(music ? [music] : [])];
+  // every sound through the Studio's own mixer (mix.py): the audio tracks with their clips, levels,
+  // fades and volume envelopes, the same mix the preview plays; then one loudness pass
+  const mixed = path.join(BUILD, "mix.wav");
+  const mx = spawnSync("python", [path.join(ENGINE, "mix.py"), PROJECT, "--out", mixed, "--total", String(timeline.total),
+    "--voice", voice, "--sfx", path.join(BUILD, "sfx.wav"), ...(withSongs ? ["--songs", songs] : []), ...(music ? ["--music", music] : [])],
+    { stdio: "inherit" });
+  if (mx.status !== 0) throw new Error("mix.py failed");
   const join = spawnSync("ffmpeg", [
     "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", list,
-    ...tracks.flatMap(t => ["-i", t]),
-    "-filter_complex", `${tracks.map((_, k) => `[${k + 1}:a]`).join("")}amix=inputs=${tracks.length}:normalize=0,loudnorm=I=${profile.loudness_lufs}:TP=-1:LRA=11[a]`,
+    "-i", mixed,
+    "-filter_complex", `[1:a]loudnorm=I=${profile.loudness_lufs}:TP=-1:LRA=11[a]`,
     "-map", "0:v", "-map", "[a]", "-c:v", "copy",
     "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
     "-frames:v", String(frames), "-shortest", "-movflags", "+faststart", out,

@@ -13,6 +13,7 @@ from core import read_json, write_json
 # rendered videos) are copied to .history/<id>/, so any state can be brought back.
 
 KEEP_SNAPSHOTS = 40
+BEFORE_RESTORE = "ก่อนย้อนกลับ"
 
 
 def tracked_files(project):
@@ -64,6 +65,8 @@ def snapshot(project, label, coalesce=False):
         shutil.copy2(project / rel, dest / rel)
     write_json(dest / "meta.json", {"label": label, "time": time.time(), "hash": current})
     (project / ".history" / "pointer").unlink(missing_ok=True)  # a new change ends any undo walk
+    if label != BEFORE_RESTORE:
+        (project / ".history" / "redo.json").unlink(missing_ok=True)  # and anything left to redo
     for old in snapshots(project)[KEEP_SNAPSHOTS:]:
         shutil.rmtree(project / ".history" / old["id"], ignore_errors=True)
     return sid
@@ -74,7 +77,7 @@ def restore(project, sid):
     src = project / ".history" / sid
     if not (src / "meta.json").exists():
         raise LookupError(sid)
-    snapshot(project, "ก่อนย้อนกลับ")
+    before = snapshot(project, BEFORE_RESTORE)
     session = read_json(project / "studio.json", {}).get("claude_session")
     keep = {rel for rel in (f.relative_to(src) for f in src.rglob("*") if f.is_file()) if rel.name != "meta.json"
             or len(rel.parts) > 1}
@@ -91,12 +94,13 @@ def restore(project, sid):
     (project / ".history" / "pointer").write_text(sid, encoding="utf-8")
     # restored files keep their old times; touch the script so the page reloads
     os.utime(project / "script.json")
+    return before
 
 
 def undo(project):
     """Step back one snapshot: from the last restore if this is a walk back, else to the newest
     snapshot that differs from what is on disk now."""
-    snaps = [x for x in snapshots(project) if x["label"] != "ก่อนย้อนกลับ"]
+    snaps = [x for x in snapshots(project) if x["label"] != BEFORE_RESTORE]
     pointer = project / ".history" / "pointer"
     current = content_hash(project)
     start = pointer.read_text(encoding="utf-8") if pointer.exists() else None
@@ -104,6 +108,27 @@ def undo(project):
         if start and x["id"] >= start:
             continue
         if x["hash"] != current:
-            restore(project, x["id"])
+            before = restore(project, x["id"])
+            if before:  # what undo left, so redo can bring it back
+                stack = read_json(project / ".history" / "redo.json", [])
+                write_json(project / ".history" / "redo.json", stack + [before])
             return x
+    return None
+
+
+def redo(project):
+    """Bring back what the last undo left (undo, undo, redo, redo walks back and forth). Any new
+    change empties the redo list."""
+    path = project / ".history" / "redo.json"
+    stack = read_json(path, [])
+    while stack:
+        sid = stack.pop()
+        if (project / ".history" / sid / "meta.json").exists():
+            pointer = project / ".history" / "pointer"
+            restore(project, sid)
+            # undo after a redo steps back from here
+            pointer.write_text(sid, encoding="utf-8")
+            write_json(path, stack)
+            return read_json(project / ".history" / sid / "meta.json")
+    path.unlink(missing_ok=True)
     return None

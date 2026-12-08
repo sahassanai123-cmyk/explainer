@@ -34,10 +34,10 @@ from core import (
     channel_defaults, ENGINE, FLAGS, lock, project_dir, projects_root, PY, read_json, sizes_of, stamp, STUDIO,
     VIEW_FMT, view_size, WEB, write_json,
 )
-from history import content_hash, restore, snapshots, undo
+from history import content_hash, redo, restore, snapshots, undo
 from jobs import busy, JOBS, QUEUES, start_process_job
 from projects import (
-    list_projects, make_cover, make_thumbs, PREPARED, preview_sfx, project_state, real_voice_current, refresh,
+    list_projects, make_cover, make_thumbs, PREPARED, project_state, real_voice_current, refresh,
 )
 from editing import (
     add_media, candidates, replace_text, save_lines, scene_op, set_parts, set_tweaks, swap_media,
@@ -49,6 +49,7 @@ from settings import (
     settings_state,
 )
 from chat import start_chat
+from audio import add_audio_file, audio_state, build_sfx, preview_mix, save_audio, source_peaks
 from viral_batch import running as viral_batch_running, start_viral_batch
 from common import ensure_ffmpeg
 from tts import pending_chars
@@ -157,6 +158,10 @@ class Handler(BaseHTTPRequestHandler):
                     project = project_dir(slug)
                     current = content_hash(project)
                     return self.send(200, [{**x, "current": x["hash"] == current} for x in snapshots(project)])
+                if what == "audio":
+                    return self.send(200, audio_state(slug))
+                if what == "peaks":
+                    return self.send(200, source_peaks(slug, q.get("src", [""])[0]))
                 if what == "publish":
                     return self.send(200, publish_info(slug))
                 if what == "stamp":
@@ -257,6 +262,10 @@ class Handler(BaseHTTPRequestHandler):
                     with lock(slug):
                         x = undo(project)
                     return self.send(200, {"restored": x})
+                if what == "redo":
+                    with lock(slug):
+                        x = redo(project)
+                    return self.send(200, {"restored": x})
                 if what == "restore":
                     with lock(slug):
                         restore(project, data["id"])
@@ -292,8 +301,21 @@ class Handler(BaseHTTPRequestHandler):
                 if what == "scenes":
                     scene_op(slug, data["op"], data["i"], data.get("to"), data.get("parts"))
                     return self.send(200, {"ok": True})
-                if what == "sfx":
-                    return self.send(200, preview_sfx(slug, data["events"], data["total"]))
+                if what in ("sfx", "mix"):
+                    # the template's sound effects (when it sent them), then every track mixed
+                    if data.get("events") is not None:
+                        build_sfx(slug, data["events"], data["total"])
+                    return self.send(200, preview_mix(slug))
+                if what == "audio":
+                    try:
+                        return self.send(200, save_audio(slug, data))
+                    except RuntimeError as e:
+                        return self.send(400, {"error": str(e)})
+                if what == "audio-file":
+                    try:
+                        return self.send(200, add_audio_file(slug, data.get("name", ""), data.get("data", "")))
+                    except RuntimeError as e:
+                        return self.send(400, {"error": str(e)})
                 if what == "thumbs":
                     return self.send(200, make_thumbs(slug))
                 if what == "cover":

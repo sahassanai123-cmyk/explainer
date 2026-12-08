@@ -120,32 +120,6 @@ def refresh(slug):
         return PREPARED[slug]["info"]
 
 
-def preview_sfx(slug, events, total):
-    """Sound effects for the preview: the events the template registered, synthesised by
-    sfx.py into build/preview/, mixed over the voice the preview plays."""
-    project = project_dir(slug)
-    prep = PREPARED[slug]
-    out_dir = project / "build" / "preview"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    voice = prep["voice_file"]
-    key = hashlib.sha256(json.dumps([events, total, str(voice), voice.stat().st_mtime]).encode()).hexdigest()[:16]
-    mix = out_dir / f"mix-{key}.wav"
-    if not mix.exists():
-        with lock(slug):
-            write_json(out_dir / "sfx.json", {"total": total, "events": events})
-            code, out = run(PY, str(ENGINE / "sfx.py"), str(project), "--build", str(out_dir))
-            if code:
-                raise RuntimeError(out)
-            for old in out_dir.glob("mix-*.wav"):
-                old.unlink(missing_ok=True)
-            code, out = run("ffmpeg", "-y", "-v", "error", "-i", str(voice), "-i", str(out_dir / "sfx.wav"),
-                            "-filter_complex", "[0:a][1:a]amix=inputs=2:normalize=0:duration=first[a]",
-                            "-map", "[a]", "-ac", "2", str(mix))
-            if code:
-                raise RuntimeError(out)
-    return {"audio": f"/files/{slug}/build/preview/{mix.name}"}
-
-
 def make_thumbs(slug):
     """A small still of every scene for the timeline, rendered by the real template."""
     project = project_dir(slug)
