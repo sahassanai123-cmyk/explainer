@@ -12,11 +12,28 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import server  # noqa: E402  (claude_exe, the projects' helpers)
+from common import load_profile  # noqa: E402
+
+# Post text is a small job: a mid-priced model is enough (profile "post_model" overrides;
+# "" uses the account's default model)
+POST_MODEL = "sonnet"
+# emoji and other pictographs, which a YouTube title must not carry
+EMOJI = re.compile("[🀀-🫿☀-➿⬀-⯿️‍]")
+
+
+def clean_title(t):
+    """One line, no emoji, at most 100 characters (YouTube's limit)."""
+    t = EMOJI.sub("", str(t or ""))
+    t = re.sub(r"#\S+", "", t)
+    return re.sub(r"\s+", " ", t).strip()[:100]
 
 PROMPT = """เขียนข้อความโพสต์คลิปภาษาไทยจากบทพากย์ด้านล่าง ตอบเป็น JSON อย่างเดียว ไม่มีข้อความอื่น:
 {{"title": "...", "description": "...", "tags": ["..."], "fb_caption": "..."}}
 
-- title: ชื่อคลิป YouTube ไม่เกิน 90 ตัวอักษร ดึงดูดให้กด แต่ห้ามหลอก ห้ามเกินจริงจากในบท
+- title: ชื่อคลิป YouTube บรรทัดเดียว ไม่เกิน 60 ตัวอักษร ห้ามมีอีโมจิ ห้ามมีแฮชแท็ก
+  - เอาข้อมูลสำคัญที่สุดของเรื่องมาเล่าตรงๆ ว่าใคร ทำอะไร กับใคร อ่านแล้วรู้เลยว่าคลิปนี้เกี่ยวกับอะไร
+  - ตัวอย่างโครง (ห้ามลอกเนื้อหา): ชายคนนี้ช่วยหมาจากจิงโจ้ / Eminem แร็ปเปอร์คนแรกที่ได้ออสการ์
+  - ห้ามหลอก ห้ามเกินจริงจากในบท ไม่ต้องมีคำว่า "คลิป" หรือ "ดูจนจบ"
 - description: คำอธิบาย YouTube 2-4 ย่อหน้าสั้นๆ เล่าว่าคลิปนี้เกี่ยวกับอะไร ชวนดูจนจบ ปิดด้วยบรรทัดแฮชแท็ก 3-5 อัน{channel_line}
 - tags: แท็ก YouTube 8-15 คำ (ไทยและอังกฤษ) ไม่ต้องมี #
 - fb_caption: แคปชัน Facebook/Reels ไม่เกิน 400 ตัวอักษร (ไม่นับแฮชแท็ก)
@@ -46,7 +63,7 @@ VIRAL_RULE = """- คลิปนี้เป็นคลิปไวรัล �
   - น้ำเสียงตามหมวด: สัตว์/ธรรมชาติ ตื่นเต้นทึ่ง, แมว/หมา น่ารักอบอุ่น, ตลก ขำแซว, น้ำใจ ซึ้ง, สถานที่ แปลกน่าไป
   - ตัวอย่างโครง (ห้ามลอกเนื้อหา): เกิดอะไรขึ้น? เมื่อลองเปิดหน้าต่างที่ -60 องศา 🥶🧊
   - ขึ้นบรรทัดใหม่ แล้วแฮชแท็ก 3 อันตามหมวดและเรื่อง
-  - title ของ YouTube ใช้แนวเดียวกัน สั้น ไม่เกิน 60 ตัวอักษร
+  - title ของ YouTube ไม่ใช้กฎนี้: ใช้กฎ title ข้างบน (บรรทัดเดียว ไม่มีอีโมจิ เล่าข้อมูลสำคัญตรงๆ)
 """
 
 
@@ -64,7 +81,8 @@ def draft(project):
     exe = server.claude_exe()
     if not exe:
         raise SystemExit("ไม่พบ Claude Code")
-    p = subprocess.run([exe, "-p", "--output-format", "json", "--allowedTools", ""], input=prompt.encode("utf-8"),
+    model = load_profile().get("post_model", POST_MODEL)
+    p = subprocess.run([exe, "-p", "--output-format", "json", "--allowedTools", "", *(["--model", model] if model else [])], input=prompt.encode("utf-8"),
                        capture_output=True, timeout=300, creationflags=server.FLAGS)
     out = json.loads(p.stdout.decode("utf-8", "replace") or "{}")
     text = out.get("result") or ""
@@ -72,7 +90,7 @@ def draft(project):
     if not m:
         raise SystemExit("Claude ไม่ได้ตอบเป็นข้อความโพสต์: " + text[:200])
     d = json.loads(m.group(0))
-    d = {"title": str(d.get("title", ""))[:100], "description": str(d.get("description", ""))[:5000],
+    d = {"title": clean_title(d.get("title")), "description": str(d.get("description", ""))[:5000],
          "tags": [str(t) for t in d.get("tags", [])][:30], "fb_caption": str(d.get("fb_caption", ""))[:2200]}
     studio["post_draft"] = d
     (project / "studio.json").write_text(json.dumps(studio, ensure_ascii=False, indent=1), encoding="utf-8")
