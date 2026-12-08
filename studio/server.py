@@ -1,6 +1,9 @@
 """Explainer Studio: edit a video's script with a live preview, then voice and render it.
 
-    python server.py [--port 8797] [--no-open]
+    python server.py [--port 8797] [--no-open] [--close-with-window]
+
+--close-with-window (what Explainer Studio.bat uses): stop once no Studio window is open and no
+job is running (lifetime.py). Under pythonw (no console) output goes to ~/.explainer/studio.log.
 
 Serves the studio page, the engine's template (the same page the renderer captures, so the
 preview is the real video), and a small JSON API over the projects in profile.json's
@@ -53,6 +56,7 @@ from audio import add_audio_file, audio_state, build_sfx, made_sources, preview_
 from viral_batch import running as viral_batch_running, start_viral_batch
 from common import ensure_ffmpeg, find_project
 from library import delete_project
+from lifetime import alive, bye, watch
 from tts import pending_chars
 
 
@@ -191,6 +195,11 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         parts = [unquote(p) for p in url.path.strip("/").split("/")]
         try:
+            if url.path in ("/api/alive", "/api/bye"):  # a Studio page is open / has closed
+                pid = parse_qs(url.query).get("id", [""])[0]
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                (alive if url.path == "/api/alive" else bye)(pid)
+                return self.send(200, {"ok": True})
             data = self.body()
             if url.path == "/api/settings/claude-login":
                 claude_login()
@@ -417,6 +426,12 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
+    if sys.stdout is None:  # pythonw: no console, keep the output in a log
+        log = Path.home() / ".explainer" / "studio.log"
+        log.parent.mkdir(exist_ok=True)
+        if log.exists() and log.stat().st_size > 2_000_000:
+            log.replace(log.with_suffix(".old.log"))
+        sys.stdout = sys.stderr = open(log, "a", encoding="utf-8", buffering=1)
     port = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else 8797
     ensure_ffmpeg()
     mimetypes.add_type("text/javascript", ".mjs")
@@ -433,10 +448,15 @@ def main():
         except OSError:
             sys.exit(f"port {port} is used by another program; start with --port <other number>")
         return
-    print(f"Explainer Studio: {url}  (ปิดหน้าต่างนี้เพื่อหยุด)")
+    close = "--close-with-window" in sys.argv
+    print(time.strftime("%Y-%m-%d %H:%M"), f"Explainer Studio: {url}",
+          "(stops when the Studio window closes)" if close else "(ปิดหน้าต่างนี้เพื่อหยุด)")
+    if close:
+        watch(server)
     if "--no-open" not in sys.argv:
         webbrowser.open(url)
     server.serve_forever()
+    server.server_close()
 
 
 if __name__ == "__main__":

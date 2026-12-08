@@ -19,7 +19,8 @@ Everything lives in this skill folder:
 ## Explainer Studio (studio/)
 
 The user can also work in a local app: `Explainer Studio.bat` on the Desktop runs
-`studio/server.py` (http://127.0.0.1:8797/). It shows script.txt's lines as editable cards, the
+`studio/server.py` (http://127.0.0.1:8797/) hidden, with `--close-with-window`: the server stops by
+itself once no Studio window is open and no job is running, and logs to `~/.explainer/studio.log`. It shows script.txt's lines as editable cards, the
 real template as a live preview (free edge-tts voice until the real voice is made), a timeline,
 layout/name/fact checks, and a chat that runs Claude Code in the project folder with
 `studio/claude_prompt.md` as extra instructions. The app keeps `studio.json` in each project

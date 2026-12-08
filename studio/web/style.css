@@ -766,3 +766,17 @@ main#workspace { overflow: hidden; }
 .pCard .acts .del:hover { color: var(--err); }
 .warnText { color: var(--warn); }
 #dialogBody p .ic { width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }
+
+/* start page in a narrow window: the header wraps, nothing scrolls sideways, and below 760 px
+   the new-clip form sits above the recent clips */
+.openHead { flex-wrap: wrap; row-gap: 8px; }
+#projSearch { flex: 1 1 180px; max-width: 260px; min-width: 0; }
+.startBody { grid-template-columns: 380px minmax(0, 1fr); }
+.openClip { overflow-x: hidden; }
+#projectGrid { grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); }
+@media (max-width: 1000px) { .startBody { grid-template-columns: 320px minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .startBody { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow-y: auto; }
+  .startBody .newClip { border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+  .openClip { overflow: visible; }
+}

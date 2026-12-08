@@ -90,8 +90,8 @@ presses "เชื่อมบัญชี" in its Settings and logs in once.
 Create a shortcut named `Explainer Studio` on the user's Desktop that runs
 `%USERPROFILE%\.claude\skills\explainer\studio\Explainer Studio.bat`. Use the
 `WScript.Shell` COM object from PowerShell, and set the working directory to the `studio` folder.
-The `.bat` starts the local server on http://127.0.0.1:8797 and opens it in a Chrome or Edge app
-window.
+The `.bat` starts the local server on http://127.0.0.1:8797 (hidden, through `pythonw`) and opens it
+in a Chrome or Edge app window; closing that window stops the server once no job is running.
 
 ## 8. Self-test (free, no credits)
 

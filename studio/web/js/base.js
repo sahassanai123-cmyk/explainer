@@ -137,3 +137,14 @@ function ask({ title, icon: ic, body, actions }) {
   d.showModal();
   return new Promise(res => d.addEventListener("close", () => res(actions[+d.returnValue]?.value ?? null), { once: true }));
 }
+
+// ------------------------------------------------------------------ this window is open
+// The server started by Explainer Studio.bat stops once no Studio window is open (lifetime.py):
+// say hello now and every 20 s, and goodbye when the window closes or reloads.
+const PAGE_ID = Math.random().toString(36).slice(2, 12);
+const sayAlive = () => fetch(`/api/alive?id=${PAGE_ID}`, { method: "POST", keepalive: true }).catch(() => {});
+sayAlive();
+setInterval(sayAlive, 20000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) sayAlive(); });
+addEventListener("pagehide", () => navigator.sendBeacon(`/api/bye?id=${PAGE_ID}`));
+addEventListener("pageshow", e => { if (e.persisted) sayAlive(); });
