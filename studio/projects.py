@@ -31,6 +31,35 @@ def real_voice_current(project, script):
                 and (project / "build" / "voice.wav").exists())
 
 
+def real_with_songs(project, script):
+    """The track the preview plays on the real voice. songs.wav is otherwise only made at export,
+    so for a clip with song hooks the voice and its hooks are mixed into build/real-preview/,
+    remade when the voice or any song setting changes. Returns the path inside the project."""
+    if not any(l.get("song") for l in script["lines"]):
+        return "build/voice.wav"
+    build = project / "build"
+    out_dir = build / "real-preview"
+    out = out_dir / "voice.wav"
+    key = hashlib.sha256(json.dumps([(build / "timeline.json").stat().st_mtime_ns, (build / "voice.wav").stat().st_mtime_ns,
+                                     [l.get("song") for l in script["lines"]]]).encode()).hexdigest()[:16]
+    stamp_file = out_dir / "key.txt"
+    if out.exists() and stamp_file.exists() and stamp_file.read_text() == key:
+        return "build/real-preview/voice.wav"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    code, msg = run(PY, str(ENGINE / "songs.py"), str(project), "--timeline", str(build / "timeline.json"), "--build", str(out_dir))
+    if code or not (out_dir / "songs.wav").exists():
+        print(f"real-voice songs failed: {msg[-400:]}")
+        return "build/voice.wav"
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(build / "voice.wav"), "-i", str(out_dir / "songs.wav"),
+                        "-filter_complex", "[0:a][1:a]amix=inputs=2:normalize=0:duration=first[out]",
+                        "-map", "[out]", "-ac", "2", str(out)], capture_output=True, creationflags=FLAGS)
+    if r.returncode:
+        print("real-voice song mix failed:", r.stderr.decode("utf-8", "replace")[-400:])
+        return "build/voice.wav"
+    stamp_file.write_text(key)
+    return "build/real-preview/voice.wav"
+
+
 PREPARED = {}  # slug -> {"js": str, "info": dict}
 
 
@@ -72,7 +101,7 @@ def refresh(slug):
             err = r.stderr.decode("utf-8", "replace")
             raise RuntimeError(next((l for l in err.splitlines() if "Error:" in l), err[-400:]).strip())
         data = json.loads(r.stdout.decode("utf-8"))
-        audio = "build/voice.wav" if source == "real" else "build/preview/voice.wav"
+        audio = real_with_songs(project, script) if source == "real" else "build/preview/voice.wav"
         stamp = int(time.time() * 1000)
         PREPARED[slug] = {
             "tl": tl_path, "voice_file": project / audio,
