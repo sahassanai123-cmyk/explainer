@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[2] / "engine")]
-import voice  # noqa: E402
+import gemini_tts as voice  # noqa: E402  (split_lines moved to engine/gemini_tts.py)
 
 # pauses measured in a real 10-line Gemini take (2PAC script); the reader paused longest
 # (0.73-1.17 s) between lines and shorter inside them

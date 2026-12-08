@@ -217,7 +217,7 @@
   },
   "publish": {
     "editorial": {
-      "youtube": false,
+      "youtube": true,
       "facebook": true,
       "yt_channel": "UC9oAgNmafNeI1OcIvdElHCg",
       "page": "1463016680233798",
@@ -228,6 +228,13 @@
       "facebook": true,
       "yt_channel": "UCQaUrzrW1HwU82y_UAiF3cg",
       "page": "1543892415466876",
+      "privacy": "public"
+    },
+    "viral": {
+      "youtube": true,
+      "facebook": false,
+      "yt_channel": "UCVL5SaYhVujHIfbmon9HC1w",
+      "page": "1463016680233798",
       "privacy": "public"
     }
   },
