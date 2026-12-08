@@ -161,6 +161,7 @@ function drawNewForm() {
   $("ncTopic").placeholder = NF.style === "viral" ? "ไม่ใส่ก็ได้ (Claude เลือกเรื่องเอง ไม่ซ้ำของเดิม) หรือใส่หมวด เช่น สัตว์ แมว ตลก น้ำใจ"
     : "เช่น ประวัติ Bob Marley, ทำไมเมสซี่ได้บัลลงดอร์ 8 ครั้ง";
   $("ncLen").closest(".nField").hidden = NF.style === "viral";
+  $("viralBatchBtn").hidden = NF.style !== "viral";
   $("ncSizes").innerHTML = PRESETS.map((p, k) =>
     `<button type="button" class="chip size${k === NF.size ? " on" : ""}" data-k="${k}" title="${p.use} · ${p.w}×${p.h}">${shapeOf(p.w, p.h, 16)}${p.name}</button>`).join("");
   for (const b of $("ncSizes").children) b.onclick = () => { NF.size = +b.dataset.k; drawNewForm(); };
@@ -181,6 +182,71 @@ async function newClipFromForm() {
   await createClip(topic, style === "viral" ? "" : $("ncLen").value, p.w, p.h, style, chTag);
 }
 $("newBtn").onclick = newClipFromForm;
+
+// "สร้าง 5 คลิปรวด" (viral only): the server makes the clips one after another, each with its cover
+// and post text; this only shows the progress and refreshes the clip list as each one lands.
+// The batch runs on the server, so closing the page does not stop it (the queue button shows it).
+$("viralBatchBtn").onclick = async () => {
+  const c = await api("/api/claude");
+  if (!c.loggedIn) return status("ยังไม่ได้เชื่อมบัญชี Claude", true, "");
+  const defs = S.chanDefaults || {};
+  const ch = NF.typing ? $("ncCh").value.trim() : (NF.ch ?? (defs.viral || ""));
+  const chTag = ch === (defs.viral || "") ? "" : ch ? ` [ช่อง ${ch}]` : " [ไม่ใส่ชื่อช่อง]";
+  const topic = $("ncTopic").value.trim();
+  const ok = await ask({ title: "สร้างคลิปไวรัล 5 คลิปรวด", icon: "sparkle",
+    body: `<p>Claude จะเลือกเรื่อง${topic ? ` ในหมวด "${esc(topic)}"` : "ไวรัลเองทุกหมวด"} ที่ยังไม่เคยทำ แล้วสร้างทีละคลิปจนครบ 5 คลิป แต่ละคลิปทำปกและร่างข้อความโพสต์ให้ด้วย</p>
+      <p class="fine">ยังไม่พากย์เสียงจริงและยังไม่ส่งออก ใช้เวลาประมาณคลิปละ 5-15 นาที ปิดหน้านี้ได้ งานยังทำต่อ (ดูได้ที่ปุ่มคิว)</p>`,
+    actions: [{ label: "ยกเลิก" }, { label: "เริ่มสร้าง", primary: true, icon: "sparkle", value: true }] });
+  if (!ok) return;
+  try { followViralBatch(await api("/api/viral-batch", { method: "POST", body: { count: 5, topic, chTag } })); }
+  catch (e) { status(e.message, true, ""); }
+};
+async function followViralBatch(job) {
+  if (S.viralBatch === job.id) return;
+  S.viralBatch = job.id;
+  const log = $("createLog");
+  log.hidden = false; log.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "msg thinking";
+  log.appendChild(head);
+  $("viralBatchBtn").disabled = $("newBtn").disabled = true;
+  $("createStop").hidden = false;
+  $("createStop").onclick = () => api(`/api/jobs/${job.id}/stop`, { method: "POST" });
+  let next = 0;
+  try {
+    while (true) {
+      const j = await api(`/api/jobs/${job.id}?since=${next}`);
+      if (j.error) break;
+      next = j.next;
+      let landed = false;
+      for (const l of j.log) {
+        if (l.kind === "step") { head.innerHTML = `<span class="spinner"></span>${esc(l.text)}`; continue; }
+        const d = document.createElement("div");
+        d.className = "msg" + (l.kind === "error" ? " error" : "");
+        d.textContent = (l.kind === "clip" ? "✓ " : "") + l.text;
+        log.insertBefore(d, head);
+        landed ||= l.kind === "clip";
+      }
+      if (landed && $("start").open) { S.projects = await api("/api/projects"); drawProjects(); }
+      if (j.done) {
+        const made = j.result?.made?.length || 0;
+        head.className = "msg"; head.textContent = `สร้างเสร็จ ${made}/${j.result?.count || 5} คลิป เปิดเช็กแต่ละคลิป แล้วพากย์และส่งออกได้เลย`;
+        break;
+      }
+      await new Promise(r => setTimeout(r, 3000));
+    }
+  } finally {
+    S.viralBatch = null;
+    $("viralBatchBtn").disabled = $("newBtn").disabled = false;
+    $("createStop").hidden = true;
+  }
+}
+// a batch started earlier (or before a reload) shows its progress again on the start page
+async function attachViralBatch() {
+  const q = await api("/api/queue").catch(() => []);
+  const j = q.find(x => x.kind === "viralbatch" && !x.done);
+  if (j) followViralBatch(j);
+}
 $("ncTopic").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); newClipFromForm(); } });
 async function focusNewClip() {
   if (!$("start").open) return goHome("ncTopic");

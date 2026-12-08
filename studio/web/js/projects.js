@@ -12,6 +12,7 @@ async function goHome(focusId = "projSearch") {
   [S.projects, S.chanDefaults] = await Promise.all([api("/api/projects"), api("/api/channels").catch(() => ({}))]);
   drawNewForm();
   drawProjects();
+  attachViralBatch();
   setTimeout(() => $(focusId).focus(), 0);
 }
 // Chrome lets Esc close a modal without a cancelable cancel event, so stop the key itself
@@ -83,9 +84,10 @@ function drawProjects() {
     // picking clips to post together (batch.js): only exported clips can be picked; the
     // number is the order they will be posted in
     const n = S.batch ? S.batch.indexOf(p.slug) + 1 : 0;
-    const pickCls = !S.batch ? "" : !p.mp4 ? " unpickable" : n ? " pickable picked" : " pickable";
-    html += `<div class="pCard${pickCls}" role="button" tabindex="0" data-slug="${esc(p.slug)}" title="${S.batch ? (p.mp4 ? "เลือก/ไม่เลือก" : "ยังไม่ส่งออก โพสต์ไม่ได้") : "เปิด"} ${esc(p.slug)}">
-      <div class="pThumb" ${p.thumb ? `style="background-image:url('${esc(p.thumb)}')"` : ""}>${p.thumb ? "" : icon("film")}${S.batch && p.mp4 ? `<i class="pPick">${n || ""}</i>` : ""}</div>
+    const can = S.batchMode === "render" || p.mp4;
+    const pickCls = !S.batch ? "" : !can ? " unpickable" : n ? " pickable picked" : " pickable";
+    html += `<div class="pCard${pickCls}" role="button" tabindex="0" data-slug="${esc(p.slug)}" title="${S.batch ? (can ? "เลือก/ไม่เลือก" : "ยังไม่ส่งออก โพสต์ไม่ได้") : "เปิด"} ${esc(p.slug)}">
+      <div class="pThumb" ${p.thumb ? `style="background-image:url('${esc(p.thumb)}')"` : ""}>${p.thumb ? "" : icon("film")}${S.batch && can ? `<i class="pPick">${n || ""}</i>` : ""}</div>
       <div class="pInfo">
         <div class="pTop"><span class="sTag ${esc(p.style)}">${STYLE_NAME[p.style] || esc(p.style)}</span><span class="pCh">${esc(p.channel || "")}</span><span class="pWhen">${when(p.modified)}</span></div>
         <b class="pTitle"${p.topic && p.title ? ` title="ชื่อโพสต์: ${esc(p.title)}"` : ""}>${esc(p.topic || p.title || p.hook || p.slug)}</b>

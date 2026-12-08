@@ -115,11 +115,12 @@ async function pollQueue() {
 function drawQueue() {
   const q = S.queue || [];
   $("dialogBody").innerHTML = q.length ? `<div class="hist">${q.map(j => {
-    const what = { draft: "ร่าง", publish: "โพสต์" }[j.kind] || "ส่งออก";
-    const last = j.done ? (j.ok ? "" : j.log.slice(-1)[0]?.text || "") : j.kind === "publish" ? postJobLine(j) : jobProgress(j, what);
+    const what = { draft: "ร่าง", publish: "โพสต์", viralbatch: "สร้างไวรัล" }[j.kind] || "ส่งออก";
+    const last = j.kind === "viralbatch" ? (j.log.slice(-1)[0]?.text || "")
+      : j.done ? (j.ok ? "" : j.log.slice(-1)[0]?.text || "") : j.kind === "publish" ? postJobLine(j) : jobProgress(j, what);
     const st = j.done ? (j.ok ? '<span class="st ok">เสร็จแล้ว</span>' : '<span class="st bad">ไม่สำเร็จ</span>')
       : j.queued ? `<span class="st">รอคิว${j.ahead ? ` (${j.ahead} งานก่อน)` : ""}</span>` : '<span class="st run">กำลังทำ</span>';
-    return `<div class="qitem"><div class="what"><b>${esc(j.slug)}</b> · ${what}<small>${esc(last)}</small></div>${st}
+    return `<div class="qitem"><div class="what"><b>${esc(j.slug || (j.result?.count ? `${j.result.count} คลิป` : ""))}</b> · ${what}<small>${esc(last)}</small></div>${st}
       ${j.done ? "" : `<button type="button" data-stop="${j.id}" class="ghost">${icon("stop")}หยุด</button>`}</div>`;
   }).join("")}</div>` : '<p class="muted">ยังไม่มีงาน กด "ร่าง" หรือ "ส่งออก" ที่คลิปไหนก็ได้ งานจะทำทีละคลิปตามลำดับ โพสต์ก็เข้าคิวของมันทีละคลิปเหมือนกัน</p>';
   for (const b of $("dialogBody").querySelectorAll("[data-stop]")) b.onclick = () => api(`/api/jobs/${b.dataset.stop}/stop`, { method: "POST" }).then(pollQueue);

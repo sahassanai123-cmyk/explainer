@@ -18,11 +18,12 @@ def system_prompt(project):
         project=project, skill=SKILL, engine=ENGINE, studio=STUDIO, root=projects_root())
 
 
-def start_chat(slug, text, topic=None, resume=None):
+def start_chat(slug, text, topic=None, resume=None, finish=True):
     """A message to Claude about one clip, or (no slug) a new clip about `topic`: the topic the user
     typed is kept in the new project's studio.json, where the start page shows it as the clip's name.
     resume: the session of a new clip that stopped before it had a script.json (a network drop, a
-    usage limit), to carry on where it was."""
+    usage limit), to carry on where it was. finish: a new viral clip also gets its cover and post
+    text made in the background (the viral batch makes them itself)."""
     exe = claude_exe()
     if slug:
         project = project_dir(slug)
@@ -102,6 +103,9 @@ def start_chat(slug, text, topic=None, resume=None):
                 if topic and not st.get("topic"):
                     st["topic"] = topic.strip()[:200]
                 write_json(proj / "studio.json", st)
+                if finish and job.result.get("project") and read_json(proj / "script.json", {}).get("style") == "viral":
+                    from viral_batch import finish_later
+                    finish_later(proj.name)
         job.done = True
 
     threading.Thread(target=work, daemon=True).start()

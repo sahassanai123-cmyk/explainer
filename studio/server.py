@@ -49,6 +49,7 @@ from settings import (
     settings_state,
 )
 from chat import start_chat
+from viral_batch import running as viral_batch_running, start_viral_batch
 from common import ensure_ffmpeg
 
 
@@ -121,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, settings_state())
             if url.path == "/api/queue":
                 return self.send(200, [j.view(max(0, len(j.log) - 1)) for j in sorted(JOBS.values(), key=lambda j: j.started)
-                                       if j.kind in QUEUES and (not j.done or time.time() - j.started < 3600)])
+                                       if (j.kind in QUEUES or j.kind == "viralbatch") and (not j.done or time.time() - j.started < 3600)])
             if url.path == "/api/publish/batch-info":
                 return self.send(200, publish_batch_info(q.get("slug", [])))
             if parts[:2] == ["api", "jobs"]:
@@ -212,6 +213,12 @@ class Handler(BaseHTTPRequestHandler):
                 lines = data.get("lines")
                 return self.send(200, fix_reading(parts[2], word, read, None if lines is None else set(lines),
                                                   bool(data.get("spelling", True))))
+            if url.path == "/api/viral-batch":
+                if not claude_status()["loggedIn"]:
+                    return self.send(409, {"error": "Claude Code ยังไม่ได้ล็อกอิน"})
+                if viral_batch_running():
+                    return self.send(409, {"error": "กำลังสร้างคลิปไวรัลชุดก่อนอยู่"})
+                return self.send(200, start_viral_batch(data.get("count", 5), data.get("topic", ""), data.get("chTag", "")).view(0))
             if url.path == "/api/chat":
                 if not claude_status()["loggedIn"]:
                     return self.send(409, {"error": "Claude Code ยังไม่ได้ล็อกอิน"})

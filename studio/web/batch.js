@@ -25,26 +25,45 @@
   const FB_MAX_AHEAD = 29 * 864e5;  // Facebook schedules up to 30 days ahead; keep a day to spare
 
   // ---- picking on the start page
+  // S.batchMode: "post" (exported clips only) or "render" (any clip, sent to the export queue)
   function draw() {
-    const on = !!S.batch;
+    const on = !!S.batch, render = S.batchMode === "render";
     $("batchBar").hidden = !on;
-    $("batchPick").hidden = on;
+    $("batchPick").hidden = $("renderPick").hidden = on;
     $("projectGrid").classList.toggle("picking", on);
     if (on) {
-      $("batchN").textContent = S.batch.length ? `เลือกแล้ว ${S.batch.length} คลิป · โพสต์ตามลำดับที่เลือก` : "แตะคลิปที่ส่งออกแล้วเพื่อเลือก";
+      $("batchN").textContent = S.batch.length ? `เลือกแล้ว ${S.batch.length} คลิป · ${render ? "ส่งออก" : "โพสต์"}ตามลำดับที่เลือก`
+        : render ? "แตะคลิปที่จะส่งออก" : "แตะคลิปที่ส่งออกแล้วเพื่อเลือก";
       $("batchGo").disabled = !S.batch.length;
+      $("batchGo").querySelector("span").textContent = render ? "ส่งออกที่เลือก" : "โพสต์ที่เลือก";
     }
     drawProjects();
   }
   window.batchToggle = slug => {
-    if (!(S.projects || []).find(p => p.slug === slug)?.mp4) return;
+    if (S.batchMode !== "render" && !(S.projects || []).find(p => p.slug === slug)?.mp4) return;
     const i = S.batch.indexOf(slug);
     if (i >= 0) S.batch.splice(i, 1); else S.batch.push(slug);
     draw();
   };
-  $("batchPick").onclick = () => { S.batch = []; draw(); };
+  $("batchPick").onclick = () => { S.batch = []; S.batchMode = "post"; draw(); };
+  $("renderPick").onclick = () => { S.batch = []; S.batchMode = "render"; draw(); };
   $("batchCancel").onclick = () => { S.batch = null; draw(); };
-  $("batchGo").onclick = () => batchPostDialog(S.batch.slice());
+  $("batchGo").onclick = () => S.batchMode === "render" ? batchRender(S.batch.slice()) : batchPostDialog(S.batch.slice());
+
+  // every picked clip into the export queue (one render at a time, in the order picked): the real
+  // voice when it is up to date, else the free one, the same as a card's "ส่งออก" button
+  async function batchRender(slugs) {
+    const ok = await ask({ title: `ส่งออก ${slugs.length} คลิป`, icon: "export",
+      body: `<p>เข้าคิวส่งออกทีละคลิปตามลำดับที่เลือก คลิปที่พากย์เสียงจริงแล้วใช้เสียงจริง ที่ยังไม่พากย์ใช้เสียงฟรี</p>`,
+      actions: [{ label: "ยกเลิก" }, { label: "ส่งออก", primary: true, icon: "export", value: true }] });
+    if (!ok) return;
+    const bad = [];
+    for (const slug of slugs) {
+      try { await api(`/api/p/${slug}/render`, { method: "POST" }); } catch (e) { bad.push(`${slug}: ${e.message}`); }
+    }
+    S.batch = null; draw(); pollQueue();
+    status(bad.length ? `เข้าคิว ${slugs.length - bad.length} คลิป · ไม่สำเร็จ: ${bad.join(" / ")}` : `เข้าคิวส่งออก ${slugs.length} คลิปแล้ว ดูความคืบหน้าที่ปุ่มคิว`, !!bad.length);
+  }
 
   // Claude's title/description/tags/caption for one clip (the same job as the post dialog's button)
   async function draftFor(slug) {

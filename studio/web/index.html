@@ -110,16 +110,18 @@
       <div class="nField" id="ncSizeBox"><label>ขนาด</label><div id="ncSizes" class="nChips"></div></div>
       <div class="nField"><label for="ncLen">ความยาว</label><select id="ncLen"></select></div>
       <button id="newBtn" class="primary"><svg class="ic"><use href="#i-sparkle"/></svg>สร้างคลิป <kbd>Ctrl+Enter</kbd></button>
+      <button id="viralBatchBtn" type="button" hidden title="Claude เลือกเรื่องไวรัลที่ยังไม่เคยทำ สร้างทีละคลิปจนครบ พร้อมปกและข้อความโพสต์ (ยังไม่พากย์ ไม่ส่งออก)"><svg class="ic"><use href="#i-sparkle"/></svg>สร้าง 5 คลิปรวด</button>
       <div class="row"><button id="createStop" hidden><svg class="ic"><use href="#i-stop"/></svg>หยุดสร้าง</button></div>
       <div id="createLog" hidden></div>
     </div>
     <div class="openClip">
       <div class="openHead"><h2>คลิปล่าสุด</h2>
         <button id="batchPick" type="button" class="ghost" title="เลือกคลิปที่ส่งออกแล้วหลายคลิป แล้วโพสต์ทีเดียว"><svg class="ic"><use href="#i-export"/></svg>โพสต์หลายคลิป</button>
+        <button id="renderPick" type="button" class="ghost" title="เลือกหลายคลิป แล้วส่งออกเข้าคิวทีเดียว (เสียงจริงถ้าพากย์แล้ว ไม่งั้นใช้เสียงฟรี)"><svg class="ic"><use href="#i-export"/></svg>ส่งออกหลายคลิป</button>
         <input id="projSearch" placeholder="ค้นหาชื่อคลิป" autocomplete="off"></div>
       <div id="batchBar" hidden><span id="batchN"></span>
         <button id="batchCancel" type="button" class="ghost">ยกเลิก</button>
-        <button id="batchGo" type="button" class="primary" disabled><svg class="ic"><use href="#i-export"/></svg>โพสต์ที่เลือก</button></div>
+        <button id="batchGo" type="button" class="primary" disabled><svg class="ic"><use href="#i-export"/></svg><span>โพสต์ที่เลือก</span></button></div>
       <div id="projFilter" class="nChips"></div>
       <div id="projectGrid"></div>
     </div>

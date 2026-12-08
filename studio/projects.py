@@ -282,7 +282,8 @@ def list_projects():
         out.append({"slug": p.name, "name": name, "lines": len(s.get("lines", [])), "style": style,
                     "channel": s[own] if own in s else defaults.get(style) or "",
                     "modified": (p / "script.json").stat().st_mtime, "seconds": tl.get("total"),
-                    "topic": st.get("topic") or "",
+                    # "เลือกเรื่องไวรัลเอง…" is what was asked, not a name: show the post title instead
+                    "topic": "" if (st.get("topic") or "").startswith("เลือกเรื่องไวรัลเอง") else st.get("topic") or "",
                     "title": (st.get("post_draft") or {}).get("title") or "",
                     "hook": re.sub(r"[\[\]]", "", next((l.get("caption") for l in s.get("lines", []) if l.get("caption")), "")),
                     "thumb": thumb, "posted": posted,
