@@ -20,6 +20,8 @@
   --clip-a: #2f8a55;
   --clip-s: #8a5a1c;
   --head: 30px;
+  --lane-h: 38px;   /* every timeline lane (scenes, subs, screen words, audio) is this tall */
+  --lane-gap: 4px;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -308,9 +310,9 @@ dialog.wide { width: min(860px, calc(100vw - 32px)); }
 #zoomRange { width: 140px; accent-color: var(--accent); }
 #tlHeads { width: 196px; flex: none; border-right: 1px solid var(--line); background: var(--panel); position: sticky; left: 0; z-index: 7; padding-bottom: 6px; }
 .rulerPad { height: 24px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 1; }
-.th { height: 40px; margin-top: 6px; display: flex; align-items: center; gap: 7px; padding: 0 10px; font-size: 12px; color: var(--muted); border-left: 3px solid; }
+.th { height: var(--lane-h); margin-top: var(--lane-gap); display: flex; align-items: center; gap: 7px; padding: 0 10px; font-size: 12px; color: var(--muted); border-left: 3px solid; }
 .th .ic { width: 15px; height: 15px; }
-.th.v { border-color: var(--clip-v); height: 56px; }
+.th.v { border-color: var(--clip-v); }
 .th.t { border-color: var(--clip-t); }
 .th.s { border-color: var(--clip-s); }
 /* one scroller for the whole timeline; names stay left, the ruler stays on top */
@@ -321,8 +323,7 @@ dialog.wide { width: min(860px, calc(100vw - 32px)); }
 .tick { position: absolute; bottom: 0; width: 1px; background: var(--line); height: 6px; }
 .tick.major { height: 11px; background: var(--muted); }
 .tick span { position: absolute; left: 4px; bottom: 7px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.lane { position: relative; height: 40px; margin-top: 6px; cursor: pointer; }
-.lane.v { height: 56px; }
+.lane { position: relative; height: var(--lane-h); margin-top: var(--lane-gap); cursor: pointer; }
 .blk { position: absolute; top: 0; bottom: 0; border-radius: 5px; font-size: 11.5px; padding: 3px 7px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #fff; border: 1px solid rgba(255, 255, 255, .08); }
 .lane.v .blk { background: var(--clip-v); display: flex; flex-direction: column; justify-content: flex-end; line-height: 1.2; background-repeat: repeat-x; background-size: auto 100%; background-position: left center; text-shadow: 0 1px 2px #000; }
 .lane.v .blk.thumb { box-shadow: inset 0 -26px 18px -10px rgba(12, 14, 30, .95); }
@@ -330,8 +331,8 @@ dialog.wide { width: min(860px, calc(100vw - 32px)); }
 .lane.v .blk small { opacity: .7; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; }
 .lane.v .blk.on { background: var(--clip-v-on); box-shadow: inset 0 0 0 2px var(--accent); }
 .lane.v .blk.bad::after { content: ""; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 12px 12px 0; border-color: transparent var(--err) transparent transparent; }
-.lane.t .blk { background: var(--clip-t); line-height: 32px; padding-top: 0; }
-.lane.s .blk { background: var(--clip-s); line-height: 32px; padding-top: 0; }
+.lane.t .blk { background: var(--clip-t); line-height: calc(var(--lane-h) - 8px); padding-top: 0; }
+.lane.s .blk { background: var(--clip-s); line-height: calc(var(--lane-h) - 8px); padding-top: 0; }
 .lane.s .blk.on, .lane.t .blk.on { box-shadow: inset 0 0 0 2px var(--accent); }
 .lane.s .blk.bad, .lane.t .blk.bad { box-shadow: inset 0 0 0 2px var(--err); }
 .lane.s .blk.stale { background: repeating-linear-gradient(45deg, #8a5a1c 0 8px, #74491a 8px 16px); outline: 1px dashed var(--warn); outline-offset: -1px; }
@@ -672,29 +673,29 @@ a.bdg:hover { filter: brightness(1.25); }
 .voicePick:has(input:checked) { border-color: var(--accent, #6cf); }
 
 /* audio tracks: a header per track (name, mute, solo, level) and a lane of clips */
-.th.au { height: 60px; flex-direction: column; align-items: stretch; justify-content: center; gap: 3px; padding: 0 6px 0 4px; border-color: var(--trk); }
+.th.au { height: var(--lane-h); flex-direction: column; align-items: stretch; justify-content: center; gap: 1px; padding: 0 6px 0 4px; border-color: var(--trk); }
 .th.au.folded { height: 22px; }
 .th.au .thRow { display: flex; align-items: center; gap: 3px; min-width: 0; }
 .th.au .tName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); cursor: text; }
 .th.au .icon.xs, .ghost.xs { padding: 2px; border: 0; }
 .th.au .icon.xs .ic { width: 14px; height: 14px; }
-.tBtn { width: 20px; height: 18px; padding: 0; justify-content: center; font-size: 10.5px; font-weight: 600; border-radius: 4px; color: var(--muted); }
+.tBtn { width: 18px; height: 16px; padding: 0; justify-content: center; font-size: 10.5px; font-weight: 600; border-radius: 4px; color: var(--muted); }
 .tBtn.on.m { background: var(--err); border-color: var(--err); color: #fff; }
 .tBtn.on.s { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .th.au .vol { padding-left: 2px; }
-.th.au .vol input { flex: 1; min-width: 0; height: 14px; accent-color: var(--trk); }
+.th.au .vol input { flex: 1; min-width: 0; height: 12px; margin: 0; accent-color: var(--trk); }
 .th.au .vol small { width: 48px; text-align: right; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.addTrack { margin: 6px 6px 0; height: 26px; width: calc(100% - 12px); justify-content: center; font-size: 12px; color: var(--muted); background: transparent; border: 1px dashed var(--line); }
+.addTrack { margin: var(--lane-gap) 6px 0; height: 24px; width: calc(100% - 12px); justify-content: center; font-size: 12px; color: var(--muted); background: transparent; border: 1px dashed var(--line); }
 .addTrack:hover { color: var(--text); }
 .k-voice { --trk: var(--clip-a); --wave: #8ee3b0; }
 .k-sfx { --trk: #b5508a; --wave: #f2a6d2; }
 .k-music { --trk: #3d7fc4; --wave: #9cc8f5; }
 .k-extra { --trk: #8a6fd0; --wave: #c9b8f5; }
-.lane.au { height: 60px; cursor: default; background: rgba(255, 255, 255, .015); }
+.lane.au { height: var(--lane-h); cursor: default; background: rgba(255, 255, 255, .015); }
 .lane.au.folded { height: 22px; }
 .lane.au.quiet .aclip { opacity: .45; filter: grayscale(.6); }
 .lane.au.drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
-.lane.addPad { height: 26px; cursor: default; }
+.lane.addPad { height: 24px; cursor: default; }
 .aclip { position: absolute; top: 0; bottom: 0; border-radius: 5px; background: color-mix(in srgb, var(--trk) 45%, #17181b); border: 1px solid color-mix(in srgb, var(--trk) 80%, #000); overflow: hidden; cursor: grab; }
 .aclip.made { cursor: pointer; }
 .aclip.sel { outline: 2px solid var(--accent); outline-offset: -1px; z-index: 2; }
@@ -758,3 +759,7 @@ main#workspace { overflow: hidden; }
   #projectTools > button:not(.primary):not(.icon) .ic, #projectTools > .btnLink .ic { margin: 0; }
 }
 #dragTip { position: fixed; z-index: 30; pointer-events: none; background: #000c; color: var(--text); font-size: 11.5px; padding: 2px 7px; border-radius: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.th.au .thRow { height: 17px; }
+.th.au .vol { height: 13px; }
+.th.au .vol small { line-height: 13px; }
+.lane.v .blk { padding: 2px 6px; }
