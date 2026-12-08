@@ -72,16 +72,31 @@
     <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
     <symbol id="i-popout" viewBox="0 0 24 24"><path d="M13 4h7v7M20 4l-9 9"/><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></symbol>
     <symbol id="i-portrait" viewBox="0 0 24 24"><rect x="7" y="3.5" width="10" height="17" rx="1.5"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor"/></symbol>
+    <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+    <symbol id="i-to-start" viewBox="0 0 24 24"><path d="M5 5v14M19 6l-8 6 8 6z"/></symbol>
+    <symbol id="i-to-end" viewBox="0 0 24 24"><path d="M19 5v14M5 6l8 6-8 6z"/></symbol>
+    <symbol id="i-edit-prev" viewBox="0 0 24 24"><path d="M8 5v14M18 7l-6 5 6 5"/></symbol>
+    <symbol id="i-edit-next" viewBox="0 0 24 24"><path d="M16 5v14M6 7l6 5-6 5"/></symbol>
     <symbol id="i-landscape" viewBox="0 0 24 24"><rect x="3.5" y="7" width="17" height="10" rx="1.5"/></symbol>
   </defs>
 </svg>
 
 <header id="top">
   <button id="homeBtn" class="brand" title="หน้าแรก"><svg class="ic logo"><use href="#i-logo"/></svg>Explainer Studio</button>
+  <nav id="menubar" aria-label="เมนู">
+    <button type="button" data-menu="file" title="เปิด สร้าง ส่งออก โพสต์">ไฟล์</button>
+    <button type="button" data-menu="edit" title="ย้อนกลับ ทำซ้ำ ตัด ลบ เลือก">แก้ไข</button>
+    <button type="button" data-menu="view" title="แสดง/ซ่อนแผง ซูม เต็มจอ">มุมมอง</button>
+    <button type="button" data-menu="tools" title="ตรวจงาน แทร็กเสียง ไปยังจุดตัด คีย์ลัด">เครื่องมือ</button>
+    <button type="button" data-menu="settings" title="บัญชี คีย์ และเลย์เอาต์">ตั้งค่า</button>
+  </nav>
   <div id="crumb" hidden><svg class="ic"><use href="#i-film"/></svg><span id="projectName"></span></div>
   <div class="spacer"></div>
   <div id="projectTools" class="tools" hidden>
     <button id="undoBtn" class="icon" title="ย้อนกลับ (Ctrl+Z)"><svg class="ic"><use href="#i-undo"/></svg></button>
+    <button id="redoBtn" class="icon" title="ทำซ้ำ (Ctrl+Shift+Z / Ctrl+Y)"><svg class="ic"><use href="#i-redo"/></svg></button>
     <button id="historyBtn" class="icon" title="ประวัติการแก้"><svg class="ic"><use href="#i-history"/></svg></button>
     <span class="sep"></span>
     <span id="voicePill" class="pill"></span>
@@ -91,6 +106,8 @@
     <button id="renderBtn" class="primary"><svg class="ic"><use href="#i-export"/></svg>ส่งออก MP4</button>
     <a id="mp4Link" class="ghost btnLink" target="_blank" hidden><svg class="ic"><use href="#i-film"/></svg><span>ดูวิดีโอ</span></a><a id="mp4Link2" class="ghost btnLink" target="_blank" hidden><svg class="ic"><use href="#i-film"/></svg><span>ดูวิดีโอ</span></a><button id="postBtn" hidden title="โพสต์ขึ้น YouTube / Facebook"><svg class="ic"><use href="#i-export"/></svg>โพสต์</button><input id="mediaFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" hidden>
   </div>
+  <div id="busyBar" hidden title="งานที่กำลังทำ · ดูทั้งหมดในแท็บบันทึก"><span class="spinner"></span><span id="logNow"></span>
+    <button id="statusStop" class="ghost sm" hidden><svg class="ic"><use href="#i-stop"/></svg>หยุด</button></div>
   <button id="queueBtn" class="icon" title="คิวส่งออกและโพสต์"><svg class="ic"><use href="#i-queue"/></svg><span id="queueCount" class="badge warn" hidden></span></button>
   <button id="settingsBtn" class="icon" title="ตั้งค่าบัญชีและคีย์"><svg class="ic"><use href="#i-gear"/></svg></button>
 </header>
@@ -186,10 +203,12 @@
   </section>
 
   <section id="right" class="panel">
+    <div id="sizeRight" class="sizer v" title="ลากเพื่อปรับความกว้าง · ดับเบิลคลิกคืนค่าเดิม"></div>
     <nav id="tabs">
       <button data-tab="chat" class="on" title="แชทกับ Claude"><svg class="ic"><use href="#i-chat"/></svg>แชท</button>
       <button data-tab="issues" title="สิ่งที่ควรแก้"><svg class="ic"><use href="#i-alert"/></svg>ตรวจงาน<span id="issueCount" class="badge" hidden></span></button>
       <button data-tab="facts" title="แหล่งที่มาและชื่อเฉพาะ"><svg class="ic"><use href="#i-book"/></svg>ข้อมูล</button>
+      <button data-tab="log" title="บันทึกการทำงาน: ทุกงานที่ทำ เวลา และรายละเอียดข้อผิดพลาด"><svg class="ic"><use href="#i-clock"/></svg>บันทึก<span id="logBadge" class="badge" hidden></span></button>
     </nav>
     <div id="tab-chat" class="tab on">
       <div id="loginNote" hidden></div>
@@ -204,6 +223,17 @@
       </div>
     </div>
     <div id="tab-issues" class="tab"><div id="issues"></div></div>
+    <!-- what the studio is doing and what it did: newest at the bottom; a progress line is
+         updated in place until its job ends -->
+    <div id="tab-log" class="tab">
+      <div id="logHead">
+        <div class="pSeg" id="logFilter"><button type="button" data-f="all" class="on">ทั้งหมด</button><button type="button" data-f="err">ข้อผิดพลาด</button><button type="button" data-f="clip">คลิปนี้</button></div>
+        <span class="spacer"></span>
+        <button id="logCopy" class="icon sm" title="คัดลอกบันทึกที่แสดง"><svg class="ic"><use href="#i-copy"/></svg></button>
+        <button id="logClear" class="icon sm" title="ล้างบันทึก"><svg class="ic"><use href="#i-trash"/></svg></button>
+      </div>
+      <ol id="logList"></ol>
+    </div>
     <div id="tab-facts" class="tab">
       <h4>ข้อเท็จจริงในคลิป</h4>
       <div id="facts"></div>
@@ -214,44 +244,44 @@
   </section>
 
   <section id="timeline" class="panel">
+    <div id="sizeTl" class="sizer h" title="ลากเพื่อปรับความสูง · ดับเบิลคลิกคืนค่าเดิม"></div>
     <div class="panelHead tlHead">
-      <span>ไทม์ไลน์</span>
+      <div class="tlTools">
+        <button id="goStart" class="icon sm" title="ไปต้นคลิป (Home)"><svg class="ic"><use href="#i-to-start"/></svg></button>
+        <button id="editPrev" class="icon sm" title="จุดตัดก่อนหน้า (Ctrl+←)"><svg class="ic"><use href="#i-edit-prev"/></svg></button>
+        <button id="editNext" class="icon sm" title="จุดตัดถัดไป (Ctrl+→)"><svg class="ic"><use href="#i-edit-next"/></svg></button>
+        <button id="goEnd" class="icon sm" title="ไปท้ายคลิป (End)"><svg class="ic"><use href="#i-to-end"/></svg></button>
+        <span class="sep"></span>
+        <button id="tlSplit" class="icon sm" title="ตัดที่หัวอ่าน (S): คลิปเสียงที่เลือก หรือประโยค"><svg class="ic"><use href="#i-scissors"/></svg></button>
+        <button id="snapBtn" class="icon sm toggle" title="แม่เหล็ก: ดูดเข้าขอบคลิป หัวอ่าน และต้นฉาก (กด Alt ค้างขณะลากเพื่อปิดชั่วคราว)"><svg class="ic"><use href="#i-magnet"/></svg></button>
+      </div>
+      <div id="aInspector" hidden></div>
       <div class="zoom">
-        <button id="zoomOut" class="icon sm" title="ย่อ"><svg class="ic"><use href="#i-zoom-out"/></svg></button>
+        <button id="zoomOut" class="icon sm" title="ย่อไทม์ไลน์ (Ctrl + ล้อเมาส์ลง)"><svg class="ic"><use href="#i-zoom-out"/></svg></button>
         <input id="zoomRange" type="range" min="0" max="100" value="0" title="ซูมไทม์ไลน์ (Ctrl + ล้อเมาส์)">
-        <button id="zoomIn" class="icon sm" title="ขยาย"><svg class="ic"><use href="#i-zoom-in"/></svg></button>
+        <button id="zoomIn" class="icon sm" title="ขยายไทม์ไลน์ (Ctrl + ล้อเมาส์ขึ้น)"><svg class="ic"><use href="#i-zoom-in"/></svg></button>
         <button id="zoomFit" class="icon sm" title="พอดีหน้าจอ"><svg class="ic"><use href="#i-fit"/></svg></button>
       </div>
     </div>
-    <div id="tlBody">
-      <div id="tlHeads">
-        <div class="rulerPad"></div>
-        <div class="th v"><svg class="ic"><use href="#i-film"/></svg>ฉาก</div>
-        <div class="th s" title="คำที่เสียงพากย์อ่าน ดับเบิลคลิกเพื่อแก้"><svg class="ic"><use href="#i-chat"/></svg>ซับ</div>
-        <div class="th t" title="คำบนจอ ดับเบิลคลิกเพื่อแก้"><svg class="ic"><use href="#i-text"/></svg>จอ</div>
-        <div class="th a"><svg class="ic"><use href="#i-wave"/></svg>เสียง</div>
-      </div>
-      <div id="tlScroll">
+    <!-- one scroller for both directions: the track names stay at the left, the ruler at the top -->
+    <div id="tlScroll">
+      <div id="tlRow">
+        <div id="tlHeads">
+          <div class="rulerPad"></div>
+          <div class="th v"><svg class="ic"><use href="#i-film"/></svg>ฉาก</div>
+          <div class="th s" title="คำที่เสียงพากย์อ่าน ดับเบิลคลิกเพื่อแก้"><svg class="ic"><use href="#i-chat"/></svg>ซับ</div>
+          <div class="th t" title="คำบนจอ ดับเบิลคลิกเพื่อแก้"><svg class="ic"><use href="#i-text"/></svg>จอ</div>
+          <div id="audioHeads"></div>
+        </div>
         <div id="tlInner">
           <div id="ruler"></div>
           <div id="trkScenes" class="lane v"></div>
           <div id="trkSubs" class="lane s"></div>
           <div id="trkCaps" class="lane t"></div>
-          <div id="trkVoice" class="lane a"><canvas id="waveCanvas"></canvas></div>
+          <div id="audioLanes"></div>
           <div id="playhead"><span class="cap"></span></div>
         </div>
       </div>
-    </div>
-    <!-- what the studio is doing and what it did: newest at the bottom; a progress line is
-         updated in place until its job ends -->
-    <div id="log">
-      <div id="logHead">
-        <span class="logTitle" title="ลากขึ้นลงเพื่อย่อขยาย · ดับเบิลคลิกเพื่อพับ/เปิด">บันทึกการทำงาน</span>
-        <span id="logNow" class="logNow"></span>
-        <button id="statusStop" hidden><svg class="ic"><use href="#i-stop"/></svg>หยุด</button>
-        <button id="logClear" class="icon sm" title="ล้างบันทึก"><svg class="ic"><use href="#i-x"/></svg></button>
-      </div>
-      <ol id="logList"></ol>
     </div>
   </section>
 </main>
@@ -278,6 +308,7 @@
 <script src="/web/js/checks.js"></script>
 <script src="/web/js/pick.js"></script>
 <script src="/web/js/timeline.js"></script>
+<script src="/web/js/tracks.js"></script>
 <script src="/web/js/readings.js"></script>
 <script src="/web/js/post.js"></script>
 <script src="/web/js/export.js"></script>
@@ -285,6 +316,7 @@
 <script src="/web/js/settings.js"></script>
 <script src="/web/js/history.js"></script>
 <script src="/web/js/media.js"></script>
+<script src="/web/js/menu.js"></script>
 <script src="/web/app.js"></script>
 <script src="/web/batch.js"></script>
 </body>

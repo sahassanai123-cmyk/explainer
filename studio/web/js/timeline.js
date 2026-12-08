@@ -1,5 +1,5 @@
 // The timeline: lanes edited in place, the context menu, scene operations, saving typed edits,
-// zoom, drawing the lanes and the waveform.
+// zoom, drawing the lanes (the audio tracks are drawn by tracks.js).
 // One of the Studio page's scripts (see index.html for the order); globals are shared.
 
 // ------------------------------------------------------------------ lines: edited in the timeline
@@ -252,7 +252,7 @@ async function saveNow() {
 // pixels per second: zoom 0 fits the whole video, 100 is about 6 seconds across
 function pps() {
   if (!S.info) return 1;
-  const view = $("tlScroll").clientWidth - 40;
+  const view = $("tlScroll").clientWidth - $("tlHeads").offsetWidth - 40;
   const fit = view / S.info.total;
   return fit * Math.pow(Math.max(1, (S.info.total / 6) * 1), S.zoom / 100);
 }
@@ -268,8 +268,8 @@ function setZoom(z, anchorT) {
 }
 
 function keepInView(t) {
-  const scroll = $("tlScroll"), x = t * pps();
-  if (x < scroll.scrollLeft || x > scroll.scrollLeft + scroll.clientWidth - 60) scroll.scrollLeft = x - 60;
+  const scroll = $("tlScroll"), x = t * pps(), view = scroll.clientWidth - $("tlHeads").offsetWidth;
+  if (x < scroll.scrollLeft || x > scroll.scrollLeft + view - 60) scroll.scrollLeft = x - 60;
 }
 
 function renderTimeline() {
@@ -294,15 +294,7 @@ function renderTimeline() {
   }).join("");
   $("trkCaps").innerHTML = L.map((l, i) => lines[i]?.caption
     ? `<div class="blk${i === S.cur ? " on" : ""}" data-i="${i}" style="${pos(l)}" title="${esc(lines[i].caption)}\nดับเบิลคลิกเพื่อแก้">${esc(lines[i].caption.replace(/[\[\]]/g, ""))}</div>` : "").join("");
-  // silent lines (free voice refused) show as striped gaps over the waveform
-  const silent = L.map((l, i) => {
-    if (!l.silent) return "";
-    const end = i + 1 < L.length ? L[i + 1].start : total - 1.2;
-    return `<div class="silentv" style="left:${px(l.charT0)};width:${px(Math.max(0.1, end - l.charT0))}">ยังไม่มีเสียง</div>`;
-  }).join("");
-  $("trkVoice").querySelectorAll(".silentv").forEach(n => n.remove());
-  $("trkVoice").insertAdjacentHTML("beforeend", silent);
-  drawWave(width);
+  renderTracks();
   // ruler: a labelled tick at least every ~90px, four small ticks between
   const steps = [1, 2, 5, 10, 15, 30, 60];
   const major = steps.find(s => s * k >= 90) || 60;
@@ -313,44 +305,6 @@ function renderTimeline() {
   }
   $("ruler").innerHTML = ticks;
   $("playhead").style.left = currentTime() * k + "px";
-}
-
-// waveform of the voice actually playing, decoded once per audio file
-async function loadPeaks(url) {
-  S.peaks = null;
-  try {
-    const buf = await (await fetch(url)).arrayBuffer();
-    const ctx = new OfflineAudioContext(1, 1, 48000);
-    const audio = await ctx.decodeAudioData(buf);
-    const data = audio.getChannelData(0), per = Math.floor(audio.sampleRate / 100);  // 100 peaks per second
-    const peaks = new Float32Array(Math.ceil(data.length / per));
-    for (let i = 0; i < peaks.length; i++) {
-      let m = 0;
-      for (let j = i * per, e = Math.min(data.length, j + per); j < e; j++) m = Math.max(m, Math.abs(data[j]));
-      peaks[i] = m;
-    }
-    if ($("audio").dataset.src === url) { S.peaks = peaks; drawWave(S.info.total * pps()); }
-  } catch {}
-}
-
-function drawWave(width) {
-  const c = $("waveCanvas"), h = $("trkVoice").clientHeight;
-  const dpr = window.devicePixelRatio || 1;
-  c.width = Math.min(32000, Math.round(width * dpr)); c.height = h * dpr;
-  c.style.width = width + "px";
-  const g = c.getContext("2d");
-  g.scale(c.width / width, dpr);
-  g.fillStyle = "rgba(47, 138, 85, .22)";
-  g.fillRect(0, 0, width, h);
-  if (!S.peaks || !S.info) return;
-  g.fillStyle = "#4cc27e";
-  const perPx = S.peaks.length / width, mid = h / 2;
-  for (let x = 0; x < width; x++) {
-    let m = 0;
-    for (let i = Math.floor(x * perPx), e = Math.floor((x + 1) * perPx); i <= e && i < S.peaks.length; i++) m = Math.max(m, S.peaks[i]);
-    const a = Math.max(0.5, m * mid * 0.95);
-    g.fillRect(x, mid - a, 1, a * 2);
-  }
 }
 
 $("tlInner").addEventListener("pointerdown", e => {
@@ -369,6 +323,10 @@ $("tlScroll").addEventListener("wheel", e => {
     e.preventDefault();
     const t = (e.clientX - $("tlInner").getBoundingClientRect().left) / pps();
     setZoom(S.zoom - Math.sign(e.deltaY) * 8, t);
+  } else if (e.shiftKey) {
+    // Shift + wheel: up and down through the tracks
+    e.preventDefault();
+    $("tlScroll").scrollTop += e.deltaY || e.deltaX;
   } else if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
     e.preventDefault();
     $("tlScroll").scrollLeft += e.deltaY;

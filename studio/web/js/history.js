@@ -11,8 +11,17 @@ async function undoOnce() {
   await afterRestore();
 }
 
+async function redoOnce() {
+  if (!S.slug) return;
+  pause();
+  const r = await api(`/api/p/${S.slug}/redo`, { method: "POST" });
+  if (!r.restored) return status("ไม่มีอะไรให้ทำซ้ำแล้ว");
+  status("ทำซ้ำแล้ว");
+  await afterRestore();
+}
+
 async function afterRestore() {
-  await loadState(); renderScenes(); await refreshPreview();
+  await loadState(); renderScenes(); reloadAudio(); await refreshPreview();
 }
 
 async function openHistory() {
@@ -37,10 +46,13 @@ async function openHistory() {
   await pick;
 }
 $("undoBtn").onclick = undoOnce;
+$("redoBtn").onclick = redoOnce;
 $("historyBtn").onclick = openHistory;
 document.addEventListener("keydown", e => {
-  if (e.ctrlKey && !e.shiftKey && keyOf(e) === "z" && S.slug && !$("dialog").open
-      && !["TEXTAREA", "INPUT"].includes(e.target.tagName)) { e.preventDefault(); undoOnce(); }
+  if (!e.ctrlKey || !S.slug || $("dialog").open || ["TEXTAREA", "INPUT"].includes(e.target.tagName)) return;
+  const k = keyOf(e);
+  if (k === "z" && !e.shiftKey) { e.preventDefault(); undoOnce(); }
+  else if (k === "z" && e.shiftKey || k === "y") { e.preventDefault(); redoOnce(); }
 });
 // ------------------------------------------------------------------ files changed by Claude or by hand
 async function watch() {
@@ -51,6 +63,7 @@ async function watch() {
         S.stamp = stamp;
         await loadState();
         if (!$("laneEdit")) renderScenes();
+        reloadAudio();
         if (!S.playing) await refreshPreview();
       }
     } catch {}

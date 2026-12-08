@@ -9,6 +9,7 @@
 function setTab(name) {
   for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.tab === name);
   for (const t of document.querySelectorAll(".tab")) t.classList.toggle("on", t.id === "tab-" + name);
+  if (name === "log") { $("logBadge").hidden = true; $("logBadge").textContent = ""; const l = $("logList"); l.scrollTop = l.scrollHeight; }
 }
 for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => setTab(b.dataset.tab);
 $("playBtn").onclick = () => (S.playing ? pause() : play());

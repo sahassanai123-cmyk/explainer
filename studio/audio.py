@@ -70,13 +70,14 @@ def preview_mix(slug):
     out = out_dir / f"mix-{key}.wav"
     if not out.exists():
         with lock(slug):
-            x, skipped = mix.mix(project, made, total, project / "build" / "audio_cache")
-            out_dir.mkdir(parents=True, exist_ok=True)
-            tmp = out.with_suffix(".tmp.wav")
-            mix.write_wav(tmp, x)
-            for old in out_dir.glob("mix-*.wav"):
-                old.unlink(missing_ok=True)
-            tmp.replace(out)
+            if not out.exists():  # another request may have made it while this one waited
+                x, skipped = mix.mix(project, made, total, project / "build" / "audio_cache")
+                out_dir.mkdir(parents=True, exist_ok=True)
+                tmp = out_dir / f"tmp-{out.name}"
+                mix.write_wav(tmp, x)
+                for old in out_dir.glob("mix-*.wav"):
+                    old.unlink(missing_ok=True)
+                tmp.replace(out)
     return {"audio": f"/files/{slug}/build/preview/{out.name}", "made": sorted(made)}
 
 
@@ -85,6 +86,10 @@ def build_sfx(slug, events, total):
     project = project_dir(slug)
     out_dir = project / "build" / "preview"
     out_dir.mkdir(parents=True, exist_ok=True)
+    if not events:  # a clip without sound effects: none left over from an older build either
+        (out_dir / "sfx.wav").unlink(missing_ok=True)
+        (out_dir / "sfx.json").unlink(missing_ok=True)
+        return
     want = {"total": total, "events": events}
     if read_json(out_dir / "sfx.json") == want and (out_dir / "sfx.wav").is_file():
         return

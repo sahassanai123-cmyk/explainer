@@ -11,7 +11,8 @@ async function refreshPreview() {
     S.info = await api(`/api/p/${S.slug}/refresh`, { method: "POST" });
     const t = currentTime();
     const audio = $("audio");
-    if (audio.dataset.src !== S.info.audio) { audio.src = S.info.audio; audio.dataset.src = S.info.audio; loadPeaks(S.info.audio); }
+    // the last mix of this clip keeps playing until addSfx() swaps in the new one (no gap)
+    if (!audio.dataset.src?.startsWith(`/files/${S.slug}/build/preview/mix-`) && audio.dataset.src !== S.info.audio) { audio.src = S.info.audio; audio.dataset.src = S.info.audio; }
     await new Promise(res => {
       $("frame").onload = res;
       $("frame").src = `/engine/preview.html?p=${encodeURIComponent(S.slug)}&v=${S.info.version}`;
@@ -39,22 +40,17 @@ async function refreshPreview() {
   }
 }
 
-// the template lists its sound effects once built; the server mixes them over the voice
+// the template lists its sound effects once built; the server makes them, then mixes every audio
+// track (engine/mix.py, the same mixer the export uses) into the sound the preview plays
 async function addSfx() {
   const w = frameWin(), version = S.info.version;
-  if (!w.SFX_EVENTS?.length) return;
   try {
-    const { audio } = await api(`/api/p/${S.slug}/sfx`, { method: "POST", body: { events: w.SFX_EVENTS, total: S.info.total } });
+    const { audio } = await api(`/api/p/${S.slug}/mix`, { method: "POST", body: { events: w.SFX_EVENTS || [], total: S.info.total } });
     if (!S.info || S.info.version !== version) return;
-    const a = $("audio");
-    if (a.dataset.src === audio) return;
-    const t = a.currentTime, playing = S.playing;
-    a.src = audio; a.dataset.src = audio;
-    await new Promise(r => a.addEventListener("loadedmetadata", r, { once: true }));
-    a.currentTime = t;
-    if (playing) a.play();
-    loadPeaks(audio);
-  } catch (e) { console.warn("sfx", e); }
+    await useMix(audio);
+    await loadAudio();
+    loadAllPeaks(true);
+  } catch (e) { status("ผสมเสียงพรีวิวไม่สำเร็จ: " + e.message, true); }
 }
 
 // scene thumbnails take a few seconds to render, so they follow the preview a moment later

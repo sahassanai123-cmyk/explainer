@@ -176,7 +176,8 @@ async function openProject(slug) {
   // and its playhead must not carry over to the next clip (that one opens at its own place)
   pause();
   if (S.slug !== slug) { try { $("audio").currentTime = 0; } catch {} }
-  S.slug = slug; S.cur = 0; S.layout = []; S.pick = null; S.peaks = null; S.thumbs = null;
+  S.slug = slug; S.cur = 0; S.layout = []; S.pick = null; S.thumbs = null;
+  S.audio = null; S.aSel.clear(); S.aPeaks = {};
   if ($("start").open) $("start").close();
   $("crumb").hidden = false; $("projectTools").hidden = false;
   $("projectName").textContent = slug;
