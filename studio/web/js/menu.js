@@ -15,7 +15,9 @@ function applyLayout() {
   const main = $("workspace"), box = main.getBoundingClientRect();
   // keep each panel a usable size on any screen, 1366x768 up
   const rw = Math.round(Math.max(300, Math.min(LAYOUT.rw ?? Math.min(460, box.width * 0.26), box.width * 0.5)));
-  const th = Math.round(Math.max(140, Math.min(LAYOUT.th ?? box.height * 0.4, box.height - 260)));
+  // never taller than its lanes: no empty band under the last track
+  const sc = $("tlScroll"), need = sc && $("tlRow") ? $("tlRow").offsetHeight + (sc.offsetHeight - sc.clientHeight) + $("timeline").querySelector(".panelHead").offsetHeight + 2 : Infinity;
+  const th = Math.round(Math.max(140, Math.min(LAYOUT.th ?? box.height * 0.4, box.height - 260, need)));
   const row1 = [LAYOUT.mid && "mid", LAYOUT.right && "right"].filter(Boolean);
   const cols = row1.length === 2 ? `minmax(0, 1fr) ${rw}px` : "minmax(0, 1fr)";
   let rows, areas;

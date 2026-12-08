@@ -318,7 +318,7 @@ dialog.wide { width: min(860px, calc(100vw - 32px)); }
 /* one scroller for the whole timeline; names stay left, the ruler stays on top */
 #tlScroll { flex: 1 1 auto; min-height: 0; overflow: auto; position: relative; background: #17181b; }
 #tlRow { display: flex; min-width: 100%; width: max-content; }
-#tlInner { position: relative; flex: 1 0 auto; padding-right: 40px; padding-bottom: 6px; }
+#tlInner { position: relative; flex: 1 0 auto; padding-right: 12px; padding-bottom: 6px; }
 #ruler { position: sticky; top: 0; z-index: 4; height: 24px; border-bottom: 1px solid var(--line); cursor: pointer; background: var(--panel); }
 .tick { position: absolute; bottom: 0; width: 1px; background: var(--line); height: 6px; }
 .tick.major { height: 11px; background: var(--muted); }
@@ -763,3 +763,6 @@ main#workspace { overflow: hidden; }
 .th.au .vol { height: 13px; }
 .th.au .vol small { line-height: 13px; }
 .lane.v .blk { padding: 2px 6px; }
+.pCard .acts .del:hover { color: var(--err); }
+.warnText { color: var(--warn); }
+#dialogBody p .ic { width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }

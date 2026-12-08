@@ -262,7 +262,8 @@ def used_stories():
     from common import load_profile
     root = Path(load_profile()["output_dir"])
     out = []
-    for sj in sorted(root.glob("*/script.json")):
+    from common import project_dirs
+    for sj in sorted(d / "script.json" for d in project_dirs(root)):
         try:
             script = json.loads(sj.read_text(encoding="utf-8"))
         except (OSError, ValueError):

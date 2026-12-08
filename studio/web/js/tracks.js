@@ -108,7 +108,7 @@ function renderTracks() {
   const k = pps();
   // clips may run past the video's end (the mix cuts them there): keep them reachable
   const far = Math.max(S.info.total, ...S.audio.clips.map(clipEnd));
-  $("tlInner").style.width = far * k + 40 + "px";
+  $("tlInner").style.width = far * k + TL_PAD + "px";
   heads.innerHTML = S.audio.tracks.map((t, i) => `
     <div class="th au k-${t.kind}${t.hidden ? " folded" : ""}" data-t="${esc(t.id)}">
       <div class="thRow"><button type="button" class="icon xs" data-a="fold" title="${t.hidden ? "แสดงแทร็ก" : "ย่อแทร็ก"}">${icon(t.hidden ? "eye-off" : "eye")}</button>
@@ -132,6 +132,7 @@ function renderTracks() {
   for (const c of lanes.querySelectorAll(".aclip:not(.mini)")) drawClipWave(c);
   wireHeads();
   drawInspector();
+  if (typeof applyLayout === "function") applyLayout();  // the timeline panel is no taller than its lanes
 }
 
 // redraw only the given clips (while dragging: a long clip list is not rebuilt on every move)

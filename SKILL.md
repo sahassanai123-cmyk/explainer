@@ -101,8 +101,11 @@ values then apply to every later video.
    (web search when unsure: UIs get renamed). Never invent numbers, benchmarks or results. A
    counter scene must show a real, sourced value or a clearly labelled example (label like
    `DEMO PC`).
-3. **Write the script** to `<output_dir>/<slug>/script.json` (`slug`: short ASCII folder name,
-   such as `chrome-clear-cache`). **Write it as the storyteller in `writing.md`** (read it first:
+3. **Write the script** to `<output_dir>/<type>/<slug>/script.json`: `<type>` is the clip's `style`
+   folder (`explainer`, `documentary`, `editorial` or `viral`; `explainer` when there is no style),
+   `slug` a short ASCII folder name such as `chrome-clear-cache`, unique across all types. Older clips
+   may still sit at `<output_dir>/<slug>/`; finished videos are also linked into
+   `<output_dir>/videos/<type>/` (the Studio does that). **Write it as the storyteller in `writing.md`** (read it first:
    hook, storytelling, pictures that tell the story, natural Thai, accuracy). Format below. Size it to the target length:
    about `(duration_sec - 1.5) * chars_per_sec` spoken characters in total (45 s ≈ 535 with Roger).
    For 45 s that is **6–8 lines** of about 70–95 characters each, so every scene gets 5–7
@@ -280,7 +283,7 @@ Every video, 6–8 lines in total:
 ## Story episodes (animated short films)
 
 For a story ("ทำหนังสั้น", "แอนิเมชันเป็นตอน"), every line is a `story` shot instead of an
-explainer scene. Example project: `<output_dir>/zombie-kmutnb-ep1`.
+explainer scene. Example project: `<output_dir>/explainer/zombie-kmutnb-ep1`.
 
 - **Cast and voices.** `script.json` gets a top-level `cast`: `{ "<id>": { "name": "เต้",
   "elevenlabs": { "voice_id": "..." } } }`, plus one entry with `"narrator": true`. Each line has

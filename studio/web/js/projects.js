@@ -47,6 +47,30 @@ async function renameClip(slug) {
   } catch (e) { status("เปลี่ยนชื่อไม่สำเร็จ: " + e.message, true); }
 }
 
+// delete a clip for good: its working folder goes; its exported videos stay in the library
+// (<output_dir>/videos/<type>/), so a posted clip can be cleared and its video kept
+async function deleteClip(slug) {
+  const p = (S.projects || []).find(x => x.slug === slug) || {};
+  const name = p.topic || p.title || p.hook || slug;
+  const posted = (p.posts || []).length;
+  const vids = (p.videos || []).length;
+  const ok = await ask({ title: "ลบคลิปนี้ถาวร?", icon: "trash",
+    body: `<p><b>${esc(name)}</b><br><small class="muted">${esc(slug)} · ${STYLE_NAME[p.style] || esc(p.style || "")}</small></p>
+      <p>${posted ? `${icon("check")}โพสต์แล้ว ${posted} ที่` : `${icon("alert")}ยังไม่ได้โพสต์`}</p>
+      <p>${vids ? `วิดีโอที่ส่งออกแล้ว ${vids} ไฟล์ <b>ยังเก็บไว้</b> ที่โฟลเดอร์ videos/${esc(p.style || "explainer")}`
+                : `<b class="warnText">คลิปนี้ยังไม่มีวิดีโอที่ส่งออก ลบแล้วจะไม่เหลืออะไรเลย</b>`}</p>
+      <p class="fine">บท เสียง ภาพ ไฟล์งาน และประวัติการแก้ทั้งหมดจะถูกลบ <b>ย้อนกลับไม่ได้</b></p>`,
+    actions: [{ label: "ยกเลิก" }, { label: "ลบถาวร", primary: true, icon: "trash", value: true }] });
+  if (!ok) return;
+  try {
+    const r = await api(`/api/p/${slug}/delete`, { method: "POST" });
+    status(`ลบคลิป ${slug} แล้ว${r.kept.length ? ` · เก็บวิดีโอไว้ ${r.kept.length} ไฟล์ในคลัง` : ""}`, false, slug);
+    if (S.slug === slug) { S.slug = null; S.state = null; S.info = null; $("crumb").hidden = true; $("projectTools").hidden = true; }
+    S.projects = S.projects.filter(x => x.slug !== slug);
+    drawProjects();
+  } catch (e) { status(`ลบ ${slug} ไม่สำเร็จ: ${e.message}`, true, slug); }
+}
+
 const PERIODS = [["", "ทั้งหมด"], ["day", "วันนี้"], ["week", "สัปดาห์นี้"], ["month", "เดือนนี้"]];
 const STATES = [["", "ทุกสถานะ"], ["new", "ยังไม่ส่งออก"], ["ready", "ส่งออกแล้ว ยังไม่โพสต์"], ["voice", "ยังไม่พากย์เสียงจริง"],
   ["scheduled", "ตั้งเวลาโพสต์ไว้"], ["published", "โพสต์แล้ว"]];
@@ -150,7 +174,7 @@ function drawProjects() {
         <b class="pTitle"${p.topic && p.title ? ` title="ชื่อโพสต์: ${esc(p.title)}"` : ""}>${esc(p.topic || p.title || p.hook || p.slug)}</b>
         <small class="pSlug">${esc(p.slug)} · ${p.lines} ฉาก${p.seconds ? ` · ${fmt(p.seconds)}` : ""}</small>
         <div class="pFoot"><span class="pBadges">${badges}</span>
-          <span class="acts"><button type="button" class="ghost" data-r="1" title="เปลี่ยนชื่อคลิป">${icon("text")}</button><button type="button" class="ghost" data-q="draft" title="ส่งออกร่างเข้าคิว">${icon("draft")}ร่าง</button><button type="button" class="ghost" data-q="render" title="ส่งออกเข้าคิว">${icon("export")}ส่งออก</button></span></div>
+          <span class="acts"><button type="button" class="ghost" data-r="1" title="เปลี่ยนชื่อคลิป">${icon("text")}</button><button type="button" class="ghost" data-q="draft" title="ส่งออกร่างเข้าคิว">${icon("draft")}ร่าง</button><button type="button" class="ghost" data-q="render" title="ส่งออกเข้าคิว">${icon("export")}ส่งออก</button><button type="button" class="ghost del" data-del="1" title="ลบคลิปนี้ (วิดีโอที่ส่งออกแล้วยังเก็บไว้ในคลัง)">${icon("trash")}</button></span></div>
       </div>
     </div>`;
   }
@@ -160,6 +184,7 @@ function drawProjects() {
       if (e.target.closest("a")) return;  // a post badge opens the post
       if (S.batch) return batchToggle(c.dataset.slug);
       if (e.target.closest("button[data-r]")) return renameClip(c.dataset.slug);
+      if (e.target.closest("button[data-del]")) return deleteClip(c.dataset.slug);
       if (e.target.closest("button[data-play]")) return playClipVideo(c.dataset.slug);
       const b = e.target.closest("button[data-q]");
       if (b) return enqueue(c.dataset.slug, b.dataset.q);

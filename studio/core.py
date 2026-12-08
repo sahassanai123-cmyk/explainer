@@ -11,7 +11,7 @@ SKILL = STUDIO.parent
 ENGINE = SKILL / "engine"
 WEB = STUDIO / "web"
 sys.path.insert(0, str(ENGINE))
-from common import doc_sizes, load_profile  # noqa: E402
+from common import doc_sizes, find_project, load_profile  # noqa: E402
 
 
 PY = sys.executable
@@ -25,10 +25,10 @@ def projects_root():
 
 
 def project_dir(slug):
-    p = (projects_root() / slug).resolve()
-    if p.parent != projects_root().resolve() or not (p / "script.json").is_file():
+    p = find_project(projects_root(), slug)
+    if not p:
         raise LookupError(slug)
-    return p
+    return p.resolve()
 
 
 def read_json(path, default=None):

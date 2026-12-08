@@ -11,7 +11,8 @@ from core import (
     channel_defaults, ENGINE, FLAGS, lock, project_dir, projects_root, PY, read_json, run, sizes_of, stamp,
     STUDIO, view_size, write_json,
 )
-from common import build_dir, doc_sizes, load_profile
+from common import build_dir, doc_sizes, load_profile, project_dirs
+from library import sync_videos
 from script_txt import scene_cues
 from tts import line_voice, pending_chars, voice_digest
 import checks
@@ -236,10 +237,14 @@ def project_state(slug):
 def list_projects():
     out = []
     defaults = channel_defaults()
-    for p in projects_root().iterdir():
+    for p in project_dirs(projects_root()):
         s = read_json(p / "script.json")
         if not s:
             continue
+        try:
+            sync_videos(p)  # finished videos into the library (and again after a new export)
+        except Exception as e:
+            print(f"library {p.name}: {e}")
         # the first scene's still, when one was ever taken, makes the card's picture
         stills = sorted((f for f in p.glob("build/still_*.png") if re.fullmatch(r"still_[\d.]+", f.stem)),
                         key=lambda f: float(f.stem[6:] or 0))

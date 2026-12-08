@@ -249,10 +249,11 @@ async function saveNow() {
 }
 
 // ------------------------------------------------------------------ timeline
+const TL_PAD = 12;  // room after the end, so the last block's edge can be grabbed
 // pixels per second: zoom 0 fits the whole video, 100 is about 6 seconds across
 function pps() {
   if (!S.info) return 1;
-  const view = $("tlScroll").clientWidth - $("tlHeads").offsetWidth - 40;
+  const view = $("tlScroll").clientWidth - $("tlHeads").offsetWidth - TL_PAD;
   const fit = view / S.info.total;
   return fit * Math.pow(Math.max(1, (S.info.total / 6) * 1), S.zoom / 100);
 }
@@ -276,7 +277,7 @@ function renderTimeline() {
   if (!S.info || !S.state) return;
   const L = S.info.lines, total = S.info.total, lines = S.state.script.lines, k = pps();
   const width = total * k;
-  $("tlInner").style.width = width + 40 + "px";
+  $("tlInner").style.width = width + TL_PAD + "px";
   const bad = new Set(allIssues().filter(x => x.level === "error").map(x => x.line));
   const px = t => t * k + "px";
   $("trkScenes").innerHTML = L.map((l, i) => {

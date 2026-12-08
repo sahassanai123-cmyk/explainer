@@ -10,7 +10,8 @@ from core import (
 from history import snapshot
 from jobs import Job
 from settings import claude_exe
-from common import load_profile
+from common import load_profile, project_dirs, STYLES_DIRS, VIDEOS_DIR
+from library import file_project
 
 
 def system_prompt(project):
@@ -33,7 +34,7 @@ def start_chat(slug, text, topic=None, resume=None, finish=True):
     else:
         cwd, studio, session = projects_root(), None, resume
         text = text if resume else ("[สร้างคลิปใหม่] " + text)
-        before = {d.name for d in projects_root().iterdir() if d.is_dir()}
+        before = {d.name for d in projects_root().iterdir() if d.is_dir()} | {d.name for d in project_dirs(projects_root())}
     cmd = [exe, "-p", "--output-format", "stream-json", "--verbose",
            "--permission-mode", "acceptEdits",
            "--allowedTools", "Read,Edit,Write,Glob,Grep,WebSearch,WebFetch,"
@@ -85,7 +86,13 @@ def start_chat(slug, text, topic=None, resume=None, finish=True):
         elif not slug:
             # the new project: the one Claude named, else (it stopped early, say at a usage limit)
             # the one folder it made, so the topic sticks and a later chat there resumes the session
-            made = [d.name for d in projects_root().iterdir() if d.is_dir() and d.name not in before]
+            made = [d.name for d in [*projects_root().iterdir(), *project_dirs(projects_root())]
+                    if d.is_dir() and d.name not in before and d.name not in STYLES_DIRS and d.name != VIDEOS_DIR]
+            for name in set(made):  # a clip Claude made at the top level goes into its type folder
+                try:
+                    file_project(name)
+                except OSError as e:
+                    print(f"file_project {name}: {e}")
             name = job.result["project"] if job.result else made[0] if len(made) == 1 else None
             try:
                 proj = project_dir(name) if name else None

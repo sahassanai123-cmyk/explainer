@@ -51,7 +51,8 @@ from settings import (
 from chat import start_chat
 from audio import add_audio_file, audio_state, build_sfx, made_sources, preview_mix, save_audio, source_peaks
 from viral_batch import running as viral_batch_running, start_viral_batch
-from common import ensure_ffmpeg
+from common import ensure_ffmpeg, find_project
+from library import delete_project
 from tts import pending_chars
 
 
@@ -112,7 +113,10 @@ class Handler(BaseHTTPRequestHandler):
             if parts[0] == "speak":
                 return self.file(SPEAK / parts[1], SPEAK)
             if parts[0] == "files":
-                project = (projects_root() / parts[1]).resolve()
+                project = find_project(projects_root(), parts[1])
+                if not project:
+                    return self.send(404, {"error": "ไม่พบคลิป"})
+                project = project.resolve()
                 return self.file(project.joinpath(*parts[2:]), project)
             if url.path == "/api/projects":
                 return self.send(200, list_projects())
@@ -262,6 +266,15 @@ class Handler(BaseHTTPRequestHandler):
                     with lock(slug):
                         x = undo(project)
                     return self.send(200, {"restored": x})
+                if what == "delete":
+                    # for good: the folder goes, its finished videos stay in the library
+                    running = [j for j in JOBS.values() if j.slug == slug and not j.done]
+                    if running:
+                        return self.send(409, {"error": f"{slug}: ยังมีงานทำอยู่ ({running[0].kind}) รอให้เสร็จหรือหยุดก่อนแล้วค่อยลบ"})
+                    try:
+                        return self.send(200, {"kept": delete_project(slug)})
+                    except (RuntimeError, OSError) as e:
+                        return self.send(400, {"error": str(e)})
                 if what == "redo":
                     with lock(slug):
                         x = redo(project)

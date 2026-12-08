@@ -18,6 +18,46 @@ def load_profile():
     return profile
 
 
+# Where clips live under output_dir: one folder per clip type, and finished videos apart from the
+# working files, also by type, so a posted clip's project can be deleted and its video kept:
+#   <output_dir>/viral/<slug>/script.json ...      the project (script, media, build, history)
+#   <output_dir>/videos/viral/<name>.mp4           its exported video (a hard link: no extra space)
+# Projects made before this layout sit at <output_dir>/<slug>/ and are still found there.
+STYLES_DIRS = ("explainer", "documentary", "editorial", "viral")
+VIDEOS_DIR = "videos"
+
+
+def style_dir(style):
+    return style if style in STYLES_DIRS else "explainer"
+
+
+def project_dirs(root):
+    """Every project folder (one with a script.json) under output_dir, both layouts."""
+    root = Path(root)
+    if not root.is_dir():
+        return []
+    out = []
+    for d in root.iterdir():
+        if not d.is_dir() or d.name == VIDEOS_DIR:
+            continue
+        if (d / "script.json").is_file():
+            out.append(d)
+        elif d.name in STYLES_DIRS:
+            out += [x for x in d.iterdir() if x.is_dir() and (x / "script.json").is_file()]
+    return out
+
+
+def find_project(root, slug):
+    """The folder of the project called slug (its type folder first, then the old flat place), or None."""
+    root = Path(root)
+    if not slug or slug != Path(slug).name or slug in STYLES_DIRS or slug == VIDEOS_DIR or slug.startswith("."):
+        return None
+    for d in [root / t / slug for t in STYLES_DIRS] + [root / slug]:
+        if (d / "script.json").is_file():
+            return d
+    return None
+
+
 def load_script(project):
     return json.loads((Path(project) / "script.json").read_text(encoding="utf-8"))
 
