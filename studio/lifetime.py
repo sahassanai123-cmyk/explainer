@@ -81,6 +81,10 @@ def hide_child_consoles():
     import ctypes
     if ctypes.windll.kernel32.GetConsoleWindow():
         return  # started from a console: children share it, nothing flashes
+    from pathlib import Path
+    console_py = Path(sys.executable).with_name("python.exe")
+    if Path(sys.executable).name.lower() == "pythonw.exe" and console_py.is_file():
+        sys.executable = str(console_py)  # Python children run hidden but with a console to share
     shown = subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS
     init = subprocess.Popen.__init__
 

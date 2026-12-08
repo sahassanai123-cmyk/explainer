@@ -14,7 +14,10 @@ sys.path.insert(0, str(ENGINE))
 from common import doc_sizes, find_project, load_profile  # noqa: E402
 
 
-PY = sys.executable
+# python.exe, never pythonw.exe: a pythonw child has no console to share, so every ffmpeg or
+# ffprobe it starts would open (and flash) a console window of its own
+_console_py = Path(sys.executable).with_name("python.exe")
+PY = str(_console_py) if Path(sys.executable).name.lower() == "pythonw.exe" and _console_py.is_file() else sys.executable
 # child scripts print Thai; without this they write in the console code page (cp874)
 os.environ["PYTHONIOENCODING"] = "utf-8"
 FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
