@@ -131,7 +131,7 @@
           ${seg("bKind", [["reel", "Reels"], ["video", "วิดีโอ"]], "reel")}</div>
         <div class="bAllSide">
           <label class="pCheck"><input type="checkbox" id="bThumb" checked> แนบปกของแต่ละคลิป (YouTube และ Facebook)</label>
-          <button type="button" id="bYtLogin" class="ghost pSm" title="เลือกช่องในหน้าเข้าสู่ระบบของ Google: ช่องใหม่จะถูกเพิ่ม ช่องเดิมจะต่ออายุ">เพิ่ม/เชื่อมช่อง YouTube</button>
+          <button type="button" id="bYtLogin" class="pDraftBtn" title="เลือกช่องในหน้าเข้าสู่ระบบของ Google: ช่องใหม่จะถูกเพิ่ม ช่องเดิมจะต่ออายุ">${icon("plus")}<span>เพิ่ม/เชื่อมช่อง YouTube</span></button>
           ${missing ? `<button type="button" class="pDraftBtn" id="bDraftAll">${icon("sparkle")}<span>ให้ Claude ร่างข้อความที่ยังไม่มี (${missing})</span></button>` : ""}
         </div>
       </div>
