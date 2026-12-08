@@ -56,7 +56,7 @@ from audio import add_audio_file, audio_state, build_sfx, made_sources, preview_
 from viral_batch import running as viral_batch_running, start_viral_batch
 from common import ensure_ffmpeg, find_project
 from library import delete_project
-from lifetime import alive, bye, watch
+from lifetime import alive, bye, hide_child_consoles, watch
 from tts import pending_chars
 
 
@@ -432,6 +432,7 @@ def main():
         if log.exists() and log.stat().st_size > 2_000_000:
             log.replace(log.with_suffix(".old.log"))
         sys.stdout = sys.stderr = open(log, "a", encoding="utf-8", buffering=1)
+    hide_child_consoles()
     port = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else 8797
     ensure_ffmpeg()
     mimetypes.add_type("text/javascript", ".mjs")

@@ -6,6 +6,8 @@ while a job (export, voice, post, chat, viral batch) is still running: it stops 
 ends. A page that stopped calling without a goodbye (a crash) counts as closed after STALE seconds;
 Chrome slows the timers of a minimised window to one a minute, so STALE is well above that.
 """
+import subprocess
+import sys
 import threading
 import time
 
@@ -68,3 +70,23 @@ def watch(server):
                 server.shutdown()
                 return
     threading.Thread(target=loop, daemon=True).start()
+
+
+def hide_child_consoles():
+    """Under pythonw the server has no console, so every ffmpeg, ffprobe or python it starts
+    would open (and flash) a console window of its own. Start them all with CREATE_NO_WINDOW
+    unless the caller asked for a window (the Claude login uses CREATE_NEW_CONSOLE)."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+    if ctypes.windll.kernel32.GetConsoleWindow():
+        return  # started from a console: children share it, nothing flashes
+    shown = subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS
+    init = subprocess.Popen.__init__
+
+    def hidden_init(self, *a, **k):
+        flags = k.get("creationflags", 0) or 0
+        if not flags & shown:
+            k["creationflags"] = flags | subprocess.CREATE_NO_WINDOW
+        init(self, *a, **k)
+    subprocess.Popen.__init__ = hidden_init
