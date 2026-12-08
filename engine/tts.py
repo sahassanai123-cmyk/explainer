@@ -147,6 +147,22 @@ def song_hold(line):
     return float(song.get("hold", 4)), float(song.get("fade", 1))
 
 
+def voice_digest(profile, script):
+    """(split, digest) of the real voice for this script: whether it is voiced line by line, and the
+    key stored in build/timeline.json. The studio calls this too, to tell whether build/ is current."""
+    tts = {**profile["tts"], **script.get("tts", {})}
+    cast = script.get("cast", {})
+    says = [l["say"] for l in script["lines"]]
+    provider = tts["provider"]
+    holds = [song_hold(l) for l in script["lines"]]
+    # a cast, ElevenLabs and song breaks all need the per-line voice
+    split = bool(cast) or provider == "elevenlabs" or any(holds)
+    voices = [line_voice(tts, cast, l) for l in script["lines"]] if split else tts[provider]
+    digest = hashlib.sha256(json.dumps([says if split else " ".join(says), provider, voices] + ([holds] if any(holds) else []),
+                                       ensure_ascii=False).encode()).hexdigest()[:16]
+    return split, digest
+
+
 def line_voice(tts, cast, line):
     """Provider settings for the voice that speaks this line (cast member or the narrator)."""
     provider = tts["provider"]
@@ -364,13 +380,8 @@ def main():
     says = [l["say"] for l in script["lines"]]
     full = " ".join(says)
     provider = tts["provider"]
-    split = bool(cast) or provider == "elevenlabs"
     holds = [song_hold(l) for l in script["lines"]]
-    split = split or any(holds)  # song breaks need the per-line voice
-    voices = [line_voice(tts, cast, l) for l in script["lines"]] if split else tts[provider]
-    digest = hashlib.sha256(json.dumps([says if split else full, provider, voices] + ([holds] if any(holds) else []),
-                                       ensure_ascii=False)
-                            .encode()).hexdigest()[:16]
+    split, digest = voice_digest(profile, script)
     tl_path = build / "timeline.json"
     if not force and tl_path.exists() and (build / "voice.wav").exists():
         old = json.loads(tl_path.read_text(encoding="utf-8"))

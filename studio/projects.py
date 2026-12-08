@@ -13,7 +13,7 @@ from core import (
 )
 from common import build_dir, doc_sizes, load_profile
 from script_txt import scene_cues
-from tts import line_voice, pending_chars
+from tts import line_voice, pending_chars, voice_digest
 import checks
 import gemini_tts
 
@@ -22,15 +22,7 @@ import gemini_tts
 
 def real_voice_digest(script):
     """The digest tts.py gives the real voice for this script, to tell if build/ is current."""
-    profile = load_profile()
-    tts = {**profile["tts"], **script.get("tts", {})}
-    cast = script.get("cast", {})
-    says = [l["say"] for l in script["lines"]]
-    provider = tts["provider"]
-    split = bool(cast) or provider == "elevenlabs"
-    voices = [line_voice(tts, cast, l) for l in script["lines"]] if split else tts[provider]
-    return hashlib.sha256(json.dumps([says if split else " ".join(says), provider, voices],
-                                     ensure_ascii=False).encode()).hexdigest()[:16]
+    return voice_digest(load_profile(), script)[1]
 
 
 def real_voice_current(project, script):
