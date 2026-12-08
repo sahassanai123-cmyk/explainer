@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 from core import lock, projects_root, read_json, write_json
-from common import STYLES_DIRS, VIDEOS_DIR, find_project, project_dirs, style_dir
+from common import STYLES_DIRS, VIDEOS_DIR, find_project, project_dirs, remember_clip, style_dir
 
 
 def finished_videos(project):
@@ -85,6 +85,7 @@ def delete_project(slug):
     kept = sync_videos(project)
     if len(kept) < len(finished_videos(project)):
         raise RuntimeError("เก็บวิดีโอเข้าคลังไม่ได้ครบ จึงยังไม่ลบ (ดูบันทึกของเซิร์ฟเวอร์)")
+    remember_clip(projects_root(), project)  # a new clip must still know this story was done
     with lock(slug):
         shutil.rmtree(project)
     PREPARED.pop(slug, None)

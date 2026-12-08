@@ -1,4 +1,5 @@
 """Shared paths and helpers for the explainer engine."""
+import re
 import glob
 import json
 import os
@@ -44,6 +45,65 @@ def project_dirs(root):
             out.append(d)
         elif d.name in STYLES_DIRS:
             out += [x for x in d.iterdir() if x.is_dir() and (x / "script.json").is_file()]
+    return out
+
+
+MADE_FILE = "made.json"  # in videos/: the record of every clip that was deleted
+
+
+def clip_record(project):
+    """What a clip was about: its name, type, topic, category, first lines and source videos."""
+    project = Path(project)
+    def load(p):
+        try:
+            return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+        except (OSError, ValueError):
+            return {}
+    script, st, sources = load(project / "script.json"), load(project / "studio.json"), load(project / "media" / "sources.json")
+    urls = sorted({v["url"] for v in sources.values() if isinstance(v, dict) and v.get("url")})
+    return {"project": project.name, "style": script.get("style") or "explainer", "topic": st.get("topic"),
+            "category": script.get("category"),
+            "story": " ".join(l.get("say", "") for l in script.get("lines", [])[:3]), "videos": urls}
+
+
+def remember_clip(root, project):
+    """Keep a clip's record in videos/made.json before its folder is deleted, so a new clip
+    still knows the story was done."""
+    f = Path(root) / VIDEOS_DIR / MADE_FILE
+    f.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        made = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else []
+    except ValueError:
+        made = []
+    rec = clip_record(project)
+    made = [m for m in made if m.get("project") != rec["project"]] + [rec]
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(made, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, f)
+
+
+def made_clips(root):
+    """Every clip ever made: the projects on disk, the deleted ones recorded in videos/made.json,
+    and, for a finished video in videos/<type>/ with neither, its name alone."""
+    root = Path(root)
+    out = [clip_record(d) for d in project_dirs(root)]
+    names = {c["project"] for c in out}
+    try:
+        f = root / VIDEOS_DIR / MADE_FILE
+        for m in json.loads(f.read_text(encoding="utf-8")) if f.is_file() else []:
+            if m.get("project") and m["project"] not in names:
+                out.append(m)
+                names.add(m["project"])
+    except (OSError, ValueError):
+        pass
+    for style in STYLES_DIRS:
+        d = root / VIDEOS_DIR / style
+        for v in sorted(d.glob("*.mp4")) if d.is_dir() else []:
+            name = re.sub(r"-\d+x\d+$", "", v.stem)
+            if name not in names and not any(name.startswith(n + "-") for n in names):
+                out.append({"project": name, "style": style, "topic": None, "category": None, "story": "",
+                            "videos": [], "only_name": True})
+                names.add(name)
     return out
 
 

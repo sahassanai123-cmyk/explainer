@@ -256,28 +256,17 @@ STORY_QUERIES = {
 
 
 def used_stories():
-    """Every viral clip already made (the projects in profile.json output_dir with style "viral"):
-    its name, the topic it was made from, its first lines and the source videos, so a new clip
-    never repeats a story or its footage."""
-    from common import load_profile
-    root = Path(load_profile()["output_dir"])
+    """Every viral clip already made, deleted ones too (common.made_clips): its name, the topic it
+    was made from, its first lines and the source videos, so a new clip never repeats a story or
+    its footage. A deleted clip known only by its video's name in videos/viral/ has no story."""
+    from common import load_profile, made_clips
     out = []
-    from common import project_dirs
-    for sj in sorted(d / "script.json" for d in project_dirs(root)):
-        try:
-            script = json.loads(sj.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+    for c in made_clips(load_profile()["output_dir"]):
+        if c.get("style") != "viral":
             continue
-        if script.get("style") != "viral":
-            continue
-        proj = sj.parent
-        src, st = proj / "media" / "sources.json", proj / "studio.json"
-        sources = json.loads(src.read_text(encoding="utf-8")) if src.exists() else {}
-        topic = json.loads(st.read_text(encoding="utf-8")).get("topic") if st.exists() else None
-        urls = sorted({v["url"] for v in sources.values() if isinstance(v, dict) and v.get("url")})
-        out.append({"project": proj.name, "topic": topic, "category": script.get("category"),
-                    "story": " ".join(l.get("say", "") for l in script.get("lines", [])[:3]),
-                    "videos": urls, "ids": [video_id(u) for u in urls]})
+        out.append({"project": c["project"], "topic": c.get("topic"), "category": c.get("category"),
+                    "story": c.get("story") or "", "videos": c.get("videos") or [],
+                    "ids": [video_id(u) for u in c.get("videos") or []]})
     return out
 
 

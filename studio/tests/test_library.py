@@ -76,3 +76,27 @@ def test_delete_keeps_the_video(root):
     assert [Path(k).read_bytes() for k in kept] == [b"video-1"]
     with pytest.raises(LookupError):
         library.delete_project("gone")
+
+
+def test_a_deleted_clip_is_still_known(root):
+    """Deleting a clip must not let a new clip pick the same story or footage again."""
+    from common import made_clips
+    p = clip(root / "viral" / "kitten")
+    (p / "media").mkdir()
+    (p / "media" / "sources.json").write_text(json.dumps({"a.mp4": {"url": "https://www.youtube.com/watch?v=CjB_oVeq8Lo"}}), encoding="utf-8")
+    library.delete_project("kitten")
+    made = {c["project"]: c for c in made_clips(root)}
+    assert made["kitten"]["style"] == "viral"
+    assert made["kitten"]["videos"] == ["https://www.youtube.com/watch?v=CjB_oVeq8Lo"]
+
+
+def test_a_video_in_the_library_names_a_clip_made_before_the_record(root):
+    from common import made_clips
+    (root / "videos" / "viral").mkdir(parents=True)
+    (root / "videos" / "viral" / "old-story.mp4").write_bytes(b"v")
+    (root / "videos" / "editorial").mkdir(parents=True)
+    (root / "videos" / "editorial" / "tupac-editorial-1080x1920.mp4").write_bytes(b"v")
+    clip(root / "viral" / "live")
+    made = {c["project"]: c for c in made_clips(root)}
+    assert made["old-story"]["only_name"] and made["old-story"]["style"] == "viral"
+    assert "tupac-editorial" in made and "live" in made and "live" not in [k for k, v in made.items() if v.get("only_name")]
