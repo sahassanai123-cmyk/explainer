@@ -23,7 +23,7 @@ $("muteBtn").onclick = () => {
 };
 $("scanBtn").onclick = async () => { pause(); status("กำลังตรวจภาพทุกฉาก…"); await scanLayout(); status(""); setTab("issues"); };
 document.addEventListener("keydown", e => {
-  if (!S.slug || $("dialog").open || $("start").open || ["TEXTAREA", "INPUT", "SELECT"].includes(e.target.tagName)) return;
+  if (!S.slug || $("dialog").open || $("start").open || $("player").open || ["TEXTAREA", "INPUT", "SELECT"].includes(e.target.tagName)) return;
   if (e.code === "Space") { e.preventDefault(); S.playing ? pause() : play(); }
   if (e.key === "Enter" && !e.ctrlKey && !e.altKey && S.info) { e.preventDefault(); openLaneEdit(S.cur, "say"); }
   if (e.key === "Escape") closeMenu();

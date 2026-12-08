@@ -304,8 +304,10 @@ function play() {
 }
 
 function pause() {
+  const was = S.playing;
   S.playing = false;
   $("audio").pause();
+  if (was) rememberPreview();
   setPlayIcon(false);
   drawMarks();
 }

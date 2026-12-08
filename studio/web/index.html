@@ -101,11 +101,10 @@
   <div class="startBody">
     <div class="newClip">
       <h2>สร้างคลิปใหม่</h2>
-      <p class="muted">พิมพ์หัวข้อ เลือกสไตล์กับช่อง Claude จะหาข้อมูล เขียนบท และออกแบบฉากให้ ยังไม่ใช้เครดิตเสียง</p>
       <div class="nField"><label for="ncTopic">หัวข้อคลิป</label>
-        <textarea id="ncTopic" rows="3" placeholder="เช่น ประวัติ Bob Marley, ทำไมเมสซี่ได้บัลลงดอร์ 8 ครั้ง"></textarea></div>
-      <div class="nField"><label>สไตล์</label><div id="ncStyle" class="nStyle"></div></div>
-      <div class="nField"><label>ช่อง</label><div id="ncChans" class="nChips"></div>
+        <textarea id="ncTopic" rows="2"></textarea></div>
+      <div class="nField"><label>ประเภทคลิป</label><div id="ncStyle" class="nStyle"></div></div>
+      <div class="nField"><label for="ncChan">ช่อง</label><select id="ncChan"></select>
         <input id="ncCh" maxlength="40" placeholder="ชื่อช่องใหม่ เช่น @BEHIND THE STORY" hidden></div>
       <div class="nField" id="ncSizeBox"><label>ขนาด</label><div id="ncSizes" class="nChips"></div></div>
       <div class="nField"><label for="ncLen">ความยาว</label><select id="ncLen"></select></div>
@@ -116,13 +115,23 @@
     </div>
     <div class="openClip">
       <div class="openHead"><h2>คลิปล่าสุด</h2>
-        <button id="batchPick" type="button" class="ghost" title="เลือกคลิปที่ส่งออกแล้วหลายคลิป แล้วโพสต์ทีเดียว"><svg class="ic"><use href="#i-export"/></svg>โพสต์หลายคลิป</button>
-        <button id="renderPick" type="button" class="ghost" title="เลือกหลายคลิป แล้วส่งออกเข้าคิวทีเดียว (เสียงจริงถ้าพากย์แล้ว ไม่งั้นใช้เสียงฟรี)"><svg class="ic"><use href="#i-export"/></svg>ส่งออกหลายคลิป</button>
+        <div class="bulkBtns" id="bulkBtns"><span class="muted">หลายคลิป</span>
+          <button id="renderPick" type="button" class="ghost" data-mode="render"><svg class="ic"><use href="#i-export"/></svg>ส่งออก</button>
+          <button id="voicePick" type="button" class="ghost" data-mode="voice"><svg class="ic"><use href="#i-mic"/></svg>พากย์เสียง</button>
+          <button id="batchPick" type="button" class="ghost" data-mode="post"><svg class="ic"><use href="#i-send"/></svg>โพสต์</button></div>
         <input id="projSearch" placeholder="ค้นหาชื่อคลิป" autocomplete="off"></div>
+      <div id="projFilters" class="pFilters">
+        <div id="fPeriod" class="pSeg"></div>
+        <select id="fChan" aria-label="ช่อง"></select>
+        <select id="fType" aria-label="ประเภทคลิป"></select>
+        <select id="fState" aria-label="สถานะ"></select>
+        <button id="fReset" type="button" class="ghost sm" hidden>ล้างตัวกรอง</button>
+        <span id="fCount" class="muted"></span>
+      </div>
       <div id="batchBar" hidden><span id="batchN"></span>
+        <button id="batchAll" type="button" class="ghost">เลือกทั้งหมดที่แสดง</button>
         <button id="batchCancel" type="button" class="ghost">ยกเลิก</button>
         <button id="batchGo" type="button" class="primary" disabled><svg class="ic"><use href="#i-export"/></svg><span>โพสต์ที่เลือก</span></button></div>
-      <div id="projFilter" class="nChips"></div>
       <div id="projectGrid"></div>
     </div>
   </div>
@@ -162,6 +171,7 @@
     <div id="transport">
       <div class="tc"><span id="tcNow">00:00:00</span><span class="muted"> / <span id="tcTotal">00:00:00</span></span></div>
       <div class="buttons">
+        <button id="restartBtn" class="icon" title="เริ่มใหม่จากต้นคลิป (Home)"><svg class="ic"><use href="#i-undo"/></svg></button>
         <button id="prevBtn" class="icon" title="ฉากก่อน"><svg class="ic"><use href="#i-prev"/></svg></button>
         <button id="backBtn" class="icon" title="ถอย 1 เฟรม (←)"><svg class="ic"><use href="#i-frame-back"/></svg></button>
         <button id="playBtn" class="icon play" title="เล่น / หยุด (Space)"><svg class="ic"><use href="#i-play"/></svg></button>
@@ -183,7 +193,7 @@
     </nav>
     <div id="tab-chat" class="tab on">
       <div id="loginNote" hidden></div>
-      <div id="msgs"><div class="empty">สั่งแก้ได้ เช่น "ฉากนี้ขยายสกอร์ให้ใหญ่ขึ้น" หรือหยุดพรีวิวแล้วคลิกชิ้นในภาพก่อนพิมพ์</div></div>
+      <div id="msgs"></div>
       <div id="composer">
         <div id="pickChip" hidden></div>
         <div id="sceneChip"></div>
@@ -252,8 +262,17 @@
   <div id="dialogActions"></div>
 </form></dialog>
 
+<dialog id="player">
+  <div class="plHead"><b id="plTitle"></b><span id="plResume" class="muted"></span><span class="spacer"></span>
+    <span id="plFiles"></span>
+    <button id="plRestart" type="button" class="ghost"><svg class="ic"><use href="#i-undo"/></svg>เริ่มใหม่</button>
+    <button id="plClose" type="button" class="icon" title="ปิด (Esc)"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <video id="plVideo" controls playsinline></video>
+</dialog>
+
 <audio id="audio" preload="auto"></audio>
 <script src="/web/js/base.js"></script>
+<script src="/web/js/player.js"></script>
 <script src="/web/js/projects.js"></script>
 <script src="/web/js/preview.js"></script>
 <script src="/web/js/checks.js"></script>

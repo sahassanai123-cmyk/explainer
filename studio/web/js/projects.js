@@ -23,11 +23,12 @@ $("start").addEventListener("close", () => { if (!S.slug) setTimeout(() => $("st
 $("startClose").onclick = () => $("start").close();
 $("projSearch").oninput = () => drawProjects();
 
-// ---- the recent clips: two-column cards (cover, style, channel, title, what is done), grouped by day,
-// filtered by channel and by the search box
+// ---- the recent clips: two-column cards (cover, type, channel, title, what is done), grouped by day.
+// Filters combine: a period (today / this week / this month), a channel, a type (the clip's style,
+// never a channel), a state (exported, scheduled, posted) and the search box. Kept across visits.
 const STYLE_NAME = { explainer: "อธิบาย", documentary: "สารคดี", editorial: "นิตยสาร", viral: "ไวรัล" };
 const chanKey = c => String(c || "").toLowerCase().replace(/[^a-z0-9฀-๿]/g, "");
-S.projFilter = "";
+const PF = Object.assign({ period: "", chan: "", type: "", state: "" }, JSON.parse(localStorage.getItem("projFilters") || "{}"));
 async function renameClip(slug) {
   const p = (S.projects || []).find(x => x.slug === slug) || {};
   const now = p.topic || p.title || p.hook || slug;
@@ -46,27 +47,75 @@ async function renameClip(slug) {
   } catch (e) { status("เปลี่ยนชื่อไม่สำเร็จ: " + e.message, true); }
 }
 
+const PERIODS = [["", "ทั้งหมด"], ["day", "วันนี้"], ["week", "สัปดาห์นี้"], ["month", "เดือนนี้"]];
+const STATES = [["", "ทุกสถานะ"], ["new", "ยังไม่ส่งออก"], ["ready", "ส่งออกแล้ว ยังไม่โพสต์"], ["voice", "ยังไม่พากย์เสียงจริง"],
+  ["scheduled", "ตั้งเวลาโพสต์ไว้"], ["published", "โพสต์แล้ว"]];
+const MON_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+// "8 ธ.ค. 22:51" (the year only when it is not this year)
+function shortStamp(d) {
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getDate()} ${MON_SHORT[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? " " + (d.getFullYear() + 543) : ""} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+// a post is scheduled while its publish time is still ahead; after that (or with none) it is published
+function postState(x) {
+  const at = x.publish_at ? new Date(x.publish_at) : null;
+  return at && at > new Date() ? { scheduled: true, when: at } : { scheduled: false, when: at || new Date((x.at || 0) * 1000) };
+}
+function periodStart(period) {
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  if (period === "week") d.setDate(d.getDate() - ((d.getDay() + 6) % 7));  // the week starts on Monday
+  if (period === "month") d.setDate(1);
+  return period ? d.getTime() / 1000 : 0;
+}
+function clipStates(p) {
+  const ps = (p.posts || []).map(postState);
+  return { scheduled: ps.some(x => x.scheduled), published: ps.some(x => !x.scheduled) };
+}
 function drawProjects() {
   const all = S.projects || [];
-  const fkey = c => chanKey(c) || "-";  // "-": clips without a channel ("" is the "all" chip)
   const q = $("projSearch").value.trim().toLowerCase();
-  // channel chips: one per channel, spelled as the style's default spells it when they match
-  const shown = new Map();
-  for (const c of Object.values(S.chanDefaults || {})) if (c && typeof c === "string") shown.set(fkey(c), c);
-  const counts = new Map();
+  localStorage.setItem("projFilters", JSON.stringify(PF));
+  // channel and type lists: only what the clips have, with counts
+  const chans = new Map(), types = new Map();
   for (const p of all) {
-    const k = fkey(p.channel);
-    if (!shown.has(k)) shown.set(k, p.channel || "ไม่มีช่อง");
-    counts.set(k, (counts.get(k) || 0) + 1);
+    const k = chanKey(p.channel) || "-";
+    const c = chans.get(k) || { name: p.channel || "ไม่มีช่อง", n: 0 }; c.n++; chans.set(k, c);
+    types.set(p.style, (types.get(p.style) || 0) + 1);
   }
-  if (S.projFilter && !counts.has(S.projFilter)) S.projFilter = "";
-  const chips = [["", `ทั้งหมด`, all.length], ...[...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, shown.get(k), n])];
-  $("projFilter").innerHTML = chips.map(([k, name, n]) =>
-    `<button type="button" class="chip${k === S.projFilter ? " on" : ""}" data-k="${esc(k)}">${esc(name)}<small>${n}</small></button>`).join("");
-  for (const b of $("projFilter").children) b.onclick = () => { S.projFilter = b.dataset.k; drawProjects(); };
+  if (PF.chan && !chans.has(PF.chan)) PF.chan = "";
+  if (PF.type && !types.has(PF.type)) PF.type = "";
+  $("fPeriod").innerHTML = PERIODS.map(([v, n]) => `<label><input type="radio" name="fPeriod" value="${v}" ${v === PF.period ? "checked" : ""}><span>${n}</span></label>`).join("");
+  for (const r of $("fPeriod").querySelectorAll("input")) r.onchange = () => { PF.period = r.value; drawProjects(); };
+  $("fChan").innerHTML = `<option value="">ทุกช่อง</option>` + [...chans].sort((a, b) => b[1].n - a[1].n)
+    .map(([k, c]) => `<option value="${esc(k)}">${esc(c.name)} (${c.n})</option>`).join("");
+  $("fType").innerHTML = `<option value="">ทุกประเภท</option>` + [...types].sort((a, b) => b[1] - a[1])
+    .map(([t, n]) => `<option value="${esc(t)}">${STYLE_NAME[t] || esc(t)} (${n})</option>`).join("");
+  $("fState").innerHTML = STATES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("");
+  $("fChan").value = PF.chan; $("fType").value = PF.type; $("fState").value = PF.state;
+  $("fChan").onchange = () => { PF.chan = $("fChan").value; drawProjects(); };
+  $("fType").onchange = () => { PF.type = $("fType").value; drawProjects(); };
+  $("fState").onchange = () => { PF.state = $("fState").value; drawProjects(); };
+  const any = PF.period || PF.chan || PF.type || PF.state;
+  $("fReset").hidden = !any;
+  $("fReset").onclick = () => { Object.assign(PF, { period: "", chan: "", type: "", state: "" }); drawProjects(); };
 
-  const list = all.filter(p => (!S.projFilter || fkey(p.channel) === S.projFilter)
-    && (!q || [p.slug, p.topic, p.title, p.hook].some(t => String(t || "").toLowerCase().includes(q))));
+  const since = periodStart(PF.period);
+  const list = all.filter(p => {
+    if (since && p.modified < since) return false;
+    if (PF.chan && (chanKey(p.channel) || "-") !== PF.chan) return false;
+    if (PF.type && p.style !== PF.type) return false;
+    if (PF.state) {
+      const st = clipStates(p);
+      if (PF.state === "new" && p.mp4) return false;
+      if (PF.state === "ready" && (!p.mp4 || (p.posts || []).length)) return false;
+      if (PF.state === "voice" && p.voiced) return false;
+      if (PF.state === "scheduled" && !st.scheduled) return false;
+      if (PF.state === "published" && !st.published) return false;
+    }
+    return !q || [p.slug, p.topic, p.title, p.hook].some(t => String(t || "").toLowerCase().includes(q));
+  });
+  S.shownSlugs = list.map(p => p.slug);
+  $("fCount").textContent = list.length === all.length ? "" : `${list.length} จาก ${all.length} คลิป`;
   const day = t => { const d = new Date(t * 1000); d.setHours(0, 0, 0, 0); return d; };
   const today = day(Date.now() / 1000);
   const group = t => { const n = Math.round((today - day(t)) / 864e5); return n <= 0 ? "วันนี้" : n === 1 ? "เมื่อวาน" : n < 7 ? "7 วันที่ผ่านมา" : "ก่อนหน้านั้น"; };
@@ -76,32 +125,42 @@ function drawProjects() {
   for (const p of list) {
     const g = group(p.modified);
     if (g !== last) { html += `<h3 class="pGroup">${g}</h3>`; last = g; }
+    // each post with its real time: when it went up, or when it is set to go public
+    const posts = (p.posts || []).map(x => {
+      const s = postState(x), yt = x.platform === "youtube", where = x.channel || x.page || "";
+      const name = yt ? "YouTube" : x.kind === "reel" ? "FB Reels" : "Facebook";
+      return `<a class="bdg ${yt ? "yt" : "fb"}${s.scheduled ? " sched" : ""}" href="${esc(x.url)}" target="_blank" title="${esc(where)}${x.privacy ? " · " + esc(x.privacy) : ""}">`
+        + `${icon(s.scheduled ? "clock" : "check")}${name} · ${s.scheduled ? "ตั้งเวลา" : "โพสต์"} ${shortStamp(s.when)}</a>`;
+    });
     const badges = [
       p.mp4 ? `<i class="bdg vid">${icon("film")}วิดีโอ</i>` : `<i class="bdg none">ยังไม่ส่งออก</i>`,
-      ...(p.posted || []).map(x => `<i class="bdg ${x === "youtube" ? "yt" : "fb"}">${icon("check")}${x === "youtube" ? "YouTube" : "Facebook"}</i>`),
-      ...(p.mp4 && !(p.posted || []).length ? [`<i class="bdg none">ยังไม่โพสต์</i>`] : []),
+      ...(p.voiced ? [`<i class="bdg vo">${icon("mic")}เสียงจริง</i>`] : []),
+      ...posts,
+      ...(p.mp4 && !posts.length ? [`<i class="bdg none">ยังไม่โพสต์</i>`] : []),
+      ...(p.thumb_errors ? [`<i class="bdg warn" title="ใส่ปกไม่สำเร็จ ${p.thumb_errors} โพสต์ เปิดคลิปแล้วกดโพสต์เพื่อลองใหม่">${icon("alert")}ปกไม่ขึ้น</i>`] : []),
     ].join("");
-    // picking clips to post together (batch.js): only exported clips can be picked; the
-    // number is the order they will be posted in
+    // picking clips for a bulk action (batch.js): the number is the order they run in
     const n = S.batch ? S.batch.indexOf(p.slug) + 1 : 0;
-    const can = S.batchMode === "render" || p.mp4;
+    const can = S.batch ? batchCan(p) : true;
     const pickCls = !S.batch ? "" : !can ? " unpickable" : n ? " pickable picked" : " pickable";
-    html += `<div class="pCard${pickCls}" role="button" tabindex="0" data-slug="${esc(p.slug)}" title="${S.batch ? (can ? "เลือก/ไม่เลือก" : "ยังไม่ส่งออก โพสต์ไม่ได้") : "เปิด"} ${esc(p.slug)}">
-      <div class="pThumb" ${p.thumb ? `style="background-image:url('${esc(p.thumb)}')"` : ""}>${p.thumb ? "" : icon("film")}${S.batch && can ? `<i class="pPick">${n || ""}</i>` : ""}</div>
+    html += `<div class="pCard${pickCls}" role="button" tabindex="0" data-slug="${esc(p.slug)}" title="${S.batch ? (can ? "เลือก/ไม่เลือก" : esc(batchWhyNot(p))) : "เปิด"} ${esc(p.slug)}">
+      <div class="pThumb" ${p.thumb ? `style="background-image:url('${esc(p.thumb)}')"` : ""}>${p.thumb ? "" : icon("film")}${S.batch && can ? `<i class="pPick">${n || ""}</i>` : ""}${!S.batch && p.mp4 ? `<button type="button" class="pPlay" data-play="1" title="เล่นวิดีโอ (ต่อจากที่ดูค้าง)">${icon("play")}</button>` : ""}</div>
       <div class="pInfo">
         <div class="pTop"><span class="sTag ${esc(p.style)}">${STYLE_NAME[p.style] || esc(p.style)}</span><span class="pCh">${esc(p.channel || "")}</span><span class="pWhen">${when(p.modified)}</span></div>
         <b class="pTitle"${p.topic && p.title ? ` title="ชื่อโพสต์: ${esc(p.title)}"` : ""}>${esc(p.topic || p.title || p.hook || p.slug)}</b>
         <small class="pSlug">${esc(p.slug)} · ${p.lines} ฉาก${p.seconds ? ` · ${fmt(p.seconds)}` : ""}</small>
         <div class="pFoot"><span class="pBadges">${badges}</span>
-          <span class="acts"><button type="button" class="ghost" data-r="1" title="เปลี่ยนชื่อคลิป">${icon("text")}</button><button type="button" class="ghost" data-q="draft" title="ส่งออกร่างเข้าคิว">${icon("draft")}ร่าง</button><button type="button" class="ghost" data-q="render" title="ส่งออกเข้าคิว (เสียงจริงถ้าพากย์แล้ว ไม่งั้นใช้เสียงฟรี)">${icon("export")}ส่งออก</button></span></div>
+          <span class="acts"><button type="button" class="ghost" data-r="1" title="เปลี่ยนชื่อคลิป">${icon("text")}</button><button type="button" class="ghost" data-q="draft" title="ส่งออกร่างเข้าคิว">${icon("draft")}ร่าง</button><button type="button" class="ghost" data-q="render" title="ส่งออกเข้าคิว">${icon("export")}ส่งออก</button></span></div>
       </div>
     </div>`;
   }
-  $("projectGrid").innerHTML = html || `<p class="muted">${q || S.projFilter ? "ไม่พบคลิปที่ตรงกัน" : "ยังไม่มีคลิป เริ่มจากสร้างคลิปใหม่ทางซ้าย"}</p>`;
+  $("projectGrid").innerHTML = html || `<p class="muted">${q || any ? "ไม่พบคลิปที่ตรงกัน" : "ยังไม่มีคลิป"}</p>`;
   for (const c of $("projectGrid").querySelectorAll(".pCard")) {
     c.onclick = e => {
+      if (e.target.closest("a")) return;  // a post badge opens the post
       if (S.batch) return batchToggle(c.dataset.slug);
       if (e.target.closest("button[data-r]")) return renameClip(c.dataset.slug);
+      if (e.target.closest("button[data-play]")) return playClipVideo(c.dataset.slug);
       const b = e.target.closest("button[data-q]");
       if (b) return enqueue(c.dataset.slug, b.dataset.q);
       openProject(c.dataset.slug);
@@ -113,12 +172,16 @@ function drawProjects() {
 async function openProject(slug) {
   closeLaneEdit(); closeMenu();
   if (S.slug && S.slug !== slug && Object.keys(S.pending).length) { clearTimeout(S.saving); await saveNow(); }
+  rememberPreview();  // the clip being left keeps its place
+  // and its playhead must not carry over to the next clip (that one opens at its own place)
+  pause();
+  if (S.slug !== slug) { try { $("audio").currentTime = 0; } catch {} }
   S.slug = slug; S.cur = 0; S.layout = []; S.pick = null; S.peaks = null; S.thumbs = null;
   if ($("start").open) $("start").close();
   $("crumb").hidden = false; $("projectTools").hidden = false;
   $("projectName").textContent = slug;
   pause();
-  $("msgs").innerHTML = `<div class="empty">สั่งแก้ได้ เช่น "ฉากนี้ขยายสกอร์ให้ใหญ่ขึ้น" หรือหยุดพรีวิวแล้วคลิกชิ้นในภาพก่อนพิมพ์</div>`;
+  $("msgs").innerHTML = "";
   // a chat job belongs to its project: leaving the project hands the stop button back
   S.chatJob = null; setSendStop(false);
   await loadState();
@@ -126,6 +189,7 @@ async function openProject(slug) {
   renderScenes();
   fitStage();
   await refreshPreview();
+  await resumePreview();
 }
 
 async function loadState() {

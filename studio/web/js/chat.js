@@ -19,8 +19,10 @@ function addMsg(kind, html) {
   const d = document.createElement("div");
   d.className = "msg " + kind;
   d.innerHTML = html;
+  const stick = atBottom($("msgs"));
   $("msgs").appendChild(d);
-  $("msgs").scrollTop = $("msgs").scrollHeight;
+  // the user's own message always shows; the rest only while they are at the bottom
+  followBottom($("msgs"), stick || kind === "user");
   return d;
 }
 
@@ -31,14 +33,16 @@ async function followJob(job, box, wait, slug = null) {
   let seen = 0;
   for (;;) {
     if (slug && (S.slug !== slug || !box.contains(wait))) return { ...job, detached: true };
-    for (const l of job.log.slice(seen)) {
+    // scroll down only when there is something new and the reader has not scrolled up to read
+    const stick = atBottom(box), fresh = job.log.slice(seen);
+    for (const l of fresh) {
       const d = document.createElement("div");
       d.className = "msg " + (l.kind === "text" ? "ai" : l.kind);
       d.textContent = l.text;
       box.insertBefore(d, box.contains(wait) ? wait : null);
     }
     seen = job.log.length;
-    box.scrollTop = box.scrollHeight;
+    if (fresh.length) followBottom(box, stick);
     if (job.done) return job;
     await new Promise(r => setTimeout(r, 1000));
     job = await pollJob(job.id);
@@ -89,8 +93,9 @@ function resumeButton(box, go) {
   d.className = "msg resume";
   d.innerHTML = `<button type="button" class="primary">${icon("play")}ทำต่อ</button> <span class="fine">ให้ Claude ทำต่อจากที่ค้าง (ถ้าโควตาหมด รอถึงเวลารีเซ็ตก่อน)</span>`;
   d.querySelector("button").onclick = () => { d.remove(); go(); };
+  const stick = atBottom(box);
   box.appendChild(d);
-  box.scrollTop = box.scrollHeight;
+  followBottom(box, stick);
 }
 
 async function sendChat(text) {
@@ -123,43 +128,49 @@ const PRESETS = [
 ];
 const shapeOf = (w, h, max = 46) => { const k = max / Math.max(w, h); return `<span class="shape" style="width:${Math.round(w * k)}px;height:${Math.round(h * k)}px"></span>`; };
 const NEW_STYLES = [
-  ["viral", "ไวรัล", "ไม่ต้องใส่หัวข้อก็ได้ Claude หาเรื่องไวรัลที่ยังไม่เคยทำ แล้วตัดคลิปจริง ไม่เกิน 40 วิ"],
-  ["editorial", "นิตยสาร", "ประวัติศิลปิน/เพลง คอลลาจ ใส่ท่อนฮุกเพลงจริง"],
-  ["documentary", "สารคดี", "ภาพและคลิปจริง ข่าว กีฬา บุคคล"],
-  ["explainer", "อธิบาย", "กราฟิกวาดเคลื่อนไหว เลือกขนาดได้"],
+  ["viral", "ไวรัล"],
+  ["editorial", "นิตยสาร"],
+  ["documentary", "สารคดี"],
+  ["explainer", "อธิบาย"],
 ];
 const NF = { style: localStorage.getItem("newStyle") || "editorial", size: 0, ch: null };  // ch null: the style's default
+// every channel the studio knows: each style's default plus every channel a clip has used, the same channel once
+function knownChannels() {
+  const defs = S.chanDefaults || {}, seen = new Map();
+  for (const c of [...Object.values(defs), ...(S.projects || []).map(p => p.channel)])
+    if (c && typeof c === "string" && !seen.has(chanKey(c))) seen.set(chanKey(c), c);
+  return [...seen.values()];
+}
 function drawNewForm() {
   const defs = S.chanDefaults || {};
-  $("ncStyle").innerHTML = NEW_STYLES.map(([k, n, d]) =>
-    `<button type="button" data-s="${k}" class="${k === NF.style ? "on" : ""}"><b>${n}</b><small>${d}</small><i class="both">${k === "explainer" ? "ขนาดเดียว" : k === "viral" ? "9:16" : "9:16 + 16:9"}</i></button>`).join("");
+  // the clip's type (category): what kind of clip is made; the channel is a separate choice below
+  $("ncStyle").innerHTML = NEW_STYLES.map(([k, n]) =>
+    `<button type="button" data-s="${k}" class="${k === NF.style ? "on" : ""}"><b>${n}</b><i class="both">${k === "explainer" ? "ขนาดเดียว" : k === "viral" ? "9:16" : "9:16 + 16:9"}</i></button>`).join("");
   for (const b of $("ncStyle").children) b.onclick = () => {
     NF.style = b.dataset.s; NF.ch = null; NF.typing = false; localStorage.setItem("newStyle", NF.style); drawNewForm();
   };
-  // channels: every style's default plus every channel a clip has used, the same channel once
-  const seen = new Map();
-  for (const c of [defs[NF.style], ...Object.values(defs), ...(S.projects || []).map(p => p.channel)])
-    if (c && typeof c === "string" && !seen.has(chanKey(c))) seen.set(chanKey(c), c);
-  const ch = NF.ch ?? (defs[NF.style] || "");
-  const custom = NF.ch != null && NF.ch !== "" && !seen.has(chanKey(NF.ch));
-  $("ncChans").innerHTML = [...seen.values()].map(c =>
-      `<button type="button" class="chip${!custom && !NF.typing && chanKey(c) === chanKey(ch) ? " on" : ""}" data-c="${esc(c)}">${esc(c)}${c === defs[NF.style] ? "<small>ค่าเริ่มต้น</small>" : ""}</button>`).join("")
-    + `<button type="button" class="chip${ch === "" && !custom && !NF.typing ? " on" : ""}" data-c="">ไม่ใส่ชื่อช่อง</button>`
-    + `<button type="button" class="chip${custom || NF.typing ? " on" : ""}" data-new="1">${icon("plus")}ช่องอื่น</button>`;
-  for (const b of $("ncChans").children) b.onclick = () => {
-    NF.typing = !!b.dataset.new;
-    if (!NF.typing) NF.ch = b.dataset.c;
+  // the channel: a dropdown of the known channels, "ไม่ใส่ชื่อช่อง", or a new one typed in
+  const chans = knownChannels(), def = defs[NF.style] || "";
+  const ch = NF.ch ?? def;
+  const custom = NF.typing || (NF.ch != null && NF.ch !== "" && !chans.some(c => chanKey(c) === chanKey(NF.ch)));
+  const val = custom ? "__new" : ch === "" ? "__none" : chans.find(c => chanKey(c) === chanKey(ch)) || "__none";
+  $("ncChan").innerHTML = chans.map(c => `<option value="${esc(c)}">${esc(c)}${chanKey(c) === chanKey(def) ? " (ค่าเริ่มต้น)" : ""}</option>`).join("")
+    + `<option value="__none">ไม่ใส่ชื่อช่อง</option><option value="__new">+ ช่องใหม่…</option>`;
+  $("ncChan").value = val;
+  $("ncChan").onchange = () => {
+    const v = $("ncChan").value;
+    NF.typing = v === "__new";
+    if (!NF.typing) NF.ch = v === "__none" ? "" : v;
     drawNewForm();
     if (NF.typing) $("ncCh").focus();
   };
   if (custom) NF.typing = true;
   $("ncCh").hidden = !NF.typing;
-  if (custom) $("ncCh").value = NF.ch;
+  if (custom && NF.ch) $("ncCh").value = NF.ch;
   $("ncCh").oninput = () => { NF.ch = $("ncCh").value.trim(); };
   $("ncSizeBox").hidden = NF.style !== "explainer";
   // a viral clip picks its own story when no topic is given, and is always at most 40 s
-  $("ncTopic").placeholder = NF.style === "viral" ? "ไม่ใส่ก็ได้ (Claude เลือกเรื่องเอง ไม่ซ้ำของเดิม) หรือใส่หมวด เช่น สัตว์ แมว ตลก น้ำใจ"
-    : "เช่น ประวัติ Bob Marley, ทำไมเมสซี่ได้บัลลงดอร์ 8 ครั้ง";
+  $("ncTopic").placeholder = NF.style === "viral" ? "ว่างไว้ได้ หรือใส่หมวด เช่น สัตว์ ตลก" : "หัวข้อ";
   $("ncLen").closest(".nField").hidden = NF.style === "viral";
   $("viralBatchBtn").hidden = NF.style !== "viral";
   $("ncSizes").innerHTML = PRESETS.map((p, k) =>
@@ -219,6 +230,7 @@ async function followViralBatch(job) {
       if (j.error) break;
       next = j.next;
       let landed = false;
+      const stick = atBottom(log);
       for (const l of j.log) {
         if (l.kind === "step") { head.innerHTML = `<span class="spinner"></span>${esc(l.text)}`; continue; }
         const d = document.createElement("div");
@@ -227,6 +239,7 @@ async function followViralBatch(job) {
         log.insertBefore(d, head);
         landed ||= l.kind === "clip";
       }
+      if (j.log.length) followBottom(log, stick);
       if (landed && $("start").open) { S.projects = await api("/api/projects"); drawProjects(); }
       if (j.done) {
         const made = j.result?.made?.length || 0;

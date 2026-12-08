@@ -51,6 +51,22 @@ function logKind(text, err) {
   if (/เสร็จ|แล้ว|สำเร็จ|✓/.test(text)) return "ok";
   return "info";
 }
+// A scrolling list follows new lines only while the reader is at its bottom: scrolled up to read
+// older lines, it stays put, and (with a jump button) offers "ข้อความใหม่" to go back down.
+const atBottom = el => el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+function followBottom(el, wasAtBottom, jump = false) {
+  if (wasAtBottom) { el.scrollTop = el.scrollHeight; return; }
+  if (!jump) return;
+  let b = el.querySelector(":scope > .newBelow");
+  if (!b) {
+    b = document.createElement("button");
+    b.type = "button"; b.className = "newBelow"; b.innerHTML = "ข้อความใหม่ ↓";
+    b.onclick = () => { el.scrollTop = el.scrollHeight; b.hidden = true; };
+    el.addEventListener("scroll", () => { if (atBottom(el)) b.hidden = true; });
+  }
+  el.append(b);
+  b.hidden = false;
+}
 // One log row per message, tagged with the clip it is about (the open project unless told).
 // A clip's "busy" row is updated in place until that clip's next non-busy message replaces it.
 function status(text, err, clip = S.slug || "") {
@@ -60,11 +76,14 @@ function status(text, err, clip = S.slug || "") {
   const t = new Date(), p = n => String(n).padStart(2, "0");
   let li = [...list.querySelectorAll("li.busy")].find(r => r.dataset.clip === clip);
   if (li && li.dataset.text === text) return;
+  const stick = atBottom(list);
+  let added = false;
   if (!li || kind !== "busy") {
     li?.remove();
     li = document.createElement("li");
-    list.append(li);
-    while (list.children.length > LOG_MAX) list.firstElementChild.remove();
+    list.querySelector(":scope > .newBelow") ? list.querySelector(":scope > .newBelow").before(li) : list.append(li);
+    added = true;
+    while (list.querySelectorAll(":scope > li").length > LOG_MAX) list.firstElementChild.remove();
   }
   li.dataset.kind = kind; li.dataset.text = text; li.dataset.clip = clip;
   li.className = "logRow " + kind;
@@ -74,7 +93,7 @@ function status(text, err, clip = S.slug || "") {
   li.title = (clip ? clip + ": " : "") + text;
   const busy = [...list.querySelectorAll("li.busy")].pop();
   $("logNow").textContent = busy ? busy.title : "";
-  list.scrollTop = list.scrollHeight;
+  if (added || stick) followBottom(list, stick, true);
 }
 $("logClear").onclick = () => { $("logList").innerHTML = ""; $("logNow").textContent = ""; };
 // log panel height: drag its header up/down; double-click folds it to the header or opens it again

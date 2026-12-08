@@ -79,6 +79,7 @@ async function postDialog() {
   const pad2 = n => String(n).padStart(2, "0");
   const y0 = new Date().getFullYear();
 
+  const noThumb = info.posts.filter(p => p.thumbnail_error && !p.thumbnail).length;
   const body = `<div class="postDlg">
     <div class="pDest">
       <section class="pCard" id="pYtCard">
@@ -141,7 +142,8 @@ async function postDialog() {
       </div>
     </section>
     ${info.posts.length ? `<details class="pHist"><summary class="fine">โพสต์ก่อนหน้า (${info.posts.length})</summary>${info.posts.slice().reverse().map(p =>
-      `<div class="fine">${p.error ? "✗" : "✓"} ${esc(p.platform)}${p.kind ? " " + esc(p.kind) : ""} · ${esc(p.file || "")} ${p.url ? `· <a href="${esc(p.url)}" target="_blank">เปิด</a>` : `· ${esc(p.error || "")}`}</div>`).join("")}</details>` : ""}
+      `<div class="fine">${p.error ? "✗" : "✓"} ${esc(p.platform)}${p.kind ? " " + esc(p.kind) : ""} · ${esc(p.channel || p.page || "")} · ${esc(p.file || "")}${p.at ? " · " + esc(shortStamp(new Date(p.at * 1000))) : ""}${p.publish_at ? " · ตั้งเวลา " + esc(shortStamp(new Date(p.publish_at))) : ""} ${p.url ? `· <a href="${esc(p.url)}" target="_blank">เปิด</a>` : `· ${esc(p.error || "")}`}${p.thumbnail_error && !p.thumbnail ? ` <span class="warnTxt">· ปกไม่ขึ้น</span>` : ""}</div>`).join("")}
+      ${noThumb ? `<p class="fine"><button type="button" class="ghost pSm" id="pRetryThumbs">${icon("undo")}ลองใส่ปกอีกครั้ง (${noThumb} โพสต์)</button> <span id="pRetryMsg"></span></p>` : ""}</details>` : ""}
   </div>`;
   const radio = name => $("dialogBody").querySelector(`input[name="${name}"]:checked`)?.value;
   const whenDate = () => new Date(+q("pYear").value, +q("pMon").value, +q("pDay").value, +q("pHour").value, +q("pMin").value);
@@ -204,20 +206,38 @@ async function postDialog() {
           <label class="pCheck"><input type="checkbox" id="${id}" ${keep ? "checked" : ""} ${c ? "" : "disabled"}> แนบเป็นปก ${who}</label>
           <button type="button" class="ghost pSm" id="${box}Auto" ${coverBusy ? "disabled" : ""}>${icon("sparkle")}ใช้ฉากชื่อเป็นปก</button>
           <button type="button" class="ghost pSm" id="${box}Here" ${coverBusy ? "disabled" : ""} title="เฟรมที่หัวอ่านอยู่ตอนเปิดหน้าต่างนี้">${icon("target")}ใช้เฟรมตรงหัวอ่าน (${playT.toFixed(1)} วิ)</button>
-          ${coverErr ? `<p class="fine warnTxt">${esc(coverErr)}</p>` : `<p class="fine">${note}</p>`}
+          <button type="button" class="ghost pSm" id="${box}Up" ${coverBusy ? "disabled" : ""} title="เลือกรูปจากเครื่อง (JPG/PNG/WebP) ตัดให้พอดีขนาดคลิปเอง">${icon("folder")}ใช้รูปจากเครื่อง</button>
+          ${coverErr ? `<p class="fine warnTxt">${esc(coverErr)}</p>` : who === "YouTube" && ytNoThumb() ? `<p class="fine warnTxt">ช่องนี้ยังใส่ปกไม่ได้ ยืนยันเบอร์โทรที่ youtube.com/verify ก่อน (จะลองให้อีกครั้งตอนโพสต์)</p>` : `<p class="fine">${note}</p>`}
         </div>`;
       q(box + "Auto").onclick = () => makeCover("auto");
       q(box + "Here").onclick = () => makeCover(playT);
+      q(box + "Up").onclick = () => pickCoverFile();
     }
   };
-  const makeCover = async t => {
+  // the picked YouTube channel refused a custom cover before (not phone-verified yet)
+  const ytNoThumb = () => yt.connected && (yt.channels || []).find(c => c.id === q("pYtChan")?.value)?.thumbs === false;
+  const pickCoverFile = () => {
+    const inp = document.createElement("input");
+    inp.type = "file"; inp.accept = "image/jpeg,image/png,image/webp";
+    inp.onchange = () => {
+      const file = inp.files[0];
+      if (!file) return;
+      const fr = new FileReader();
+      fr.onload = () => makeCover(null, fr.result);
+      fr.readAsDataURL(file);
+    };
+    inp.click();
+  };
+  const makeCover = async (t, image = null) => {
     coverBusy = true; coverErr = ""; drawCover();
-    try { covers = (await api(`/api/p/${S.slug}/cover`, { method: "POST", body: t == null ? {} : { t } })).covers; }
+    try { covers = (image ? await api(`/api/p/${S.slug}/cover-upload`, { method: "POST", body: { data: image } })
+      : await api(`/api/p/${S.slug}/cover`, { method: "POST", body: t == null ? {} : { t } })).covers; }
     catch (e) { coverErr = e.message; }
     coverBusy = false;
     if ($("dialog").open && q("pCover")) drawCover();
   };
   q("pYtFile").addEventListener("change", drawCover);
+  q("pYtChan")?.addEventListener("change", drawCover);
   q("pFbFile").addEventListener("change", drawCover);
   drawCover();
   if (!covers.length) makeCover();  // first time: make it from the name card
@@ -229,6 +249,18 @@ async function postDialog() {
   ["pDay", "pMon", "pYear", "pHour", "pMin"].forEach(id => { q(id).onchange = syncWhen; });
   syncWhen();
   q("pTitle").oninput = syncCount; syncCount();
+  // posts whose cover did not go on (the channel was not verified then): try them again
+  if (q("pRetryThumbs")) q("pRetryThumbs").onclick = async () => {
+    const b = q("pRetryThumbs"), msg = q("pRetryMsg");
+    b.disabled = true; msg.innerHTML = `<span class="spinner"></span>`;
+    try {
+      const { results } = await api(`/api/p/${S.slug}/retry-thumbs`, { method: "POST" });
+      const ok = results.filter(r => r.ok).length;
+      msg.innerHTML = results.map(r => r.ok ? `✓ ${esc(r.where || r.platform)} ใส่ปกแล้ว` : `<span class="warnTxt">✗ ${esc(r.where || r.platform)}: ${esc(r.error)}</span>`).join("<br>");
+      status(ok === results.length ? `ใส่ปกเสร็จแล้ว ${ok} โพสต์` : `ใส่ปกไม่สำเร็จ ${results.length - ok} โพสต์`, ok !== results.length);
+    } catch (e) { msg.innerHTML = `<span class="warnTxt">${esc(e.message)}</span>`; }
+    b.disabled = false;
+  };
   q("pYtLogin").onclick = async () => {
     try { await api("/api/publish/youtube-login", { method: "POST" }); status("เปิดหน้าเข้าสู่ระบบ Google ในเบราว์เซอร์แล้ว อนุญาตเสร็จแล้วเปิดหน้าต่างโพสต์ใหม่"); }
     catch (e) { status(e.message, true); }

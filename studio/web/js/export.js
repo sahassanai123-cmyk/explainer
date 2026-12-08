@@ -115,8 +115,8 @@ async function pollQueue() {
 function drawQueue() {
   const q = S.queue || [];
   $("dialogBody").innerHTML = q.length ? `<div class="hist">${q.map(j => {
-    const what = { draft: "ร่าง", publish: "โพสต์", viralbatch: "สร้างไวรัล" }[j.kind] || "ส่งออก";
-    const last = j.kind === "viralbatch" ? (j.log.slice(-1)[0]?.text || "")
+    const what = { draft: "ร่าง", publish: "โพสต์", viralbatch: "สร้างไวรัล", voice: "พากย์เสียง" }[j.kind] || "ส่งออก";
+    const last = j.kind === "viralbatch" || j.kind === "voice" && !j.queued ? (j.log.slice(-1)[0]?.text || "")
       : j.done ? (j.ok ? "" : j.log.slice(-1)[0]?.text || "") : j.kind === "publish" ? postJobLine(j) : jobProgress(j, what);
     const st = j.done ? (j.ok ? '<span class="st ok">เสร็จแล้ว</span>' : '<span class="st bad">ไม่สำเร็จ</span>')
       : j.queued ? `<span class="st">รอคิว${j.ahead ? ` (${j.ahead} งานก่อน)` : ""}</span>` : '<span class="st run">กำลังทำ</span>';
@@ -164,7 +164,7 @@ async function runJob(kind, busyText, doneText, body) {
     while (!job.done) {
       await new Promise(r => setTimeout(r, 800));
       job = await pollJob(job.id);
-      status(kind === "voice" ? busyText : jobProgress(job, busyText), false, clip);
+      status(kind === "voice" ? (job.queued ? `รอคิวพากย์เสียง${job.ahead ? ` (${job.ahead} คลิปก่อน)` : ""}…` : busyText) : jobProgress(job, busyText), false, clip);
     }
     $("statusStop").hidden = true;
     if (!job.ok) status(`${kind === "voice" ? "พากย์" : kind === "draft" ? "ส่งออกร่าง" : "ส่งออก"}ไม่สำเร็จ: ${job.log.slice(-3).map(l => l.text).join(" · ")}`, true, clip);
@@ -172,7 +172,7 @@ async function runJob(kind, busyText, doneText, body) {
     $("draftBtn").disabled = false;
     await loadState(); renderScenes(); await refreshPreview();
     const firstOut = MULTI(S.state.style) ? (S.state.outputs || []).find(o => o.url)?.url : S.state.mp4;
-    if (job.ok && kind === "render" && firstOut) window.open(firstOut, "_blank");
-    if (job.ok && kind === "draft" && S.state.draft) window.open(S.state.draft, "_blank");
+    if (job.ok && kind === "render" && firstOut) playVideo(firstOut, clip);
+    if (job.ok && kind === "draft" && S.state.draft) playVideo(S.state.draft, clip + " (ร่าง)");
   } catch (e) { $("statusStop").hidden = true; status(e.message, true); renderTop(); renderIssues(); }
 }
