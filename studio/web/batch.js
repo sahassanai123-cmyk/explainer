@@ -131,6 +131,7 @@
           ${seg("bKind", [["reel", "Reels"], ["video", "วิดีโอ"]], "reel")}</div>
         <div class="bAllSide">
           <label class="pCheck"><input type="checkbox" id="bThumb" checked> แนบปกของแต่ละคลิป (YouTube และ Facebook)</label>
+          <button type="button" id="bYtLogin" class="ghost pSm" title="เลือกช่องในหน้าเข้าสู่ระบบของ Google: ช่องใหม่จะถูกเพิ่ม ช่องเดิมจะต่ออายุ">เพิ่ม/เชื่อมช่อง YouTube</button>
           ${missing ? `<button type="button" class="pDraftBtn" id="bDraftAll">${icon("sparkle")}<span>ให้ Claude ร่างข้อความที่ยังไม่มี (${missing})</span></button>` : ""}
         </div>
       </div>
@@ -237,6 +238,11 @@
       b.hidden = true;
     });
     root().querySelectorAll('input[name="bWhen"], input[name="bKind"]').forEach(el => { el.onchange = sync; });
+    // a channel made after the last sign-in: sign in again and pick it on Google's page
+    q("bYtLogin").onclick = async () => {
+      try { await api("/api/publish/youtube-login", { method: "POST" }); status("เปิดหน้าเข้าสู่ระบบ Google ในเบราว์เซอร์แล้ว เลือกช่องที่จะเพิ่ม อนุญาตเสร็จแล้วปิดแล้วเปิดหน้าต่างโพสต์ใหม่"); }
+      catch (e) { status(e.message, true); }
+    };
     q("bThumb").onchange = sync;
     ["bDay", "bMon", "bYear", "bHour", "bMin", "bGap"].forEach(id => { q(id).onchange = sync; });
     sync();
