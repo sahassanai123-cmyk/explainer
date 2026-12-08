@@ -114,7 +114,8 @@ def save_eleven_key(key):
 
 def gemini_state():
     key = gemini_tts.api_key()
-    return {"set": bool(key), "masked": f"…{key[-4:]}" if key else None}
+    limit = load_profile()["tts"].get("gemini", {}).get("daily_limit", gemini_tts.DAILY_LIMIT)
+    return {"set": bool(key), "masked": f"…{key[-4:]}" if key else None, "usage": gemini_tts.usage(limit)}
 
 
 def save_gemini_key(key):

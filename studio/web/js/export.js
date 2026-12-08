@@ -25,6 +25,12 @@ function renderTop() {
   $("postBtn").hidden = !outs.length;
 }
 
+// "วันนี้ใช้ไป 4/10" for the Gemini quota (resets at midnight Pacific time)
+function geminiUsage(u) {
+  const at = new Date(u.resets * 1000).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
+  return `<span style="color:${u.out ? "var(--warn)" : "var(--muted)"}">วันนี้ใช้ไป <b>${u.used}/${u.limit}</b>${u.out ? " หมดแล้ว" : ""} (รีเซ็ต ${at} น.)</span>`;
+}
+
 $("voiceBtn").onclick = async () => {
   const rv = S.state.realVoice;
   const st = await api("/api/settings").catch(() => null);
@@ -42,6 +48,7 @@ $("voiceBtn").onclick = async () => {
         + (el?.set ? "" : " · <span style=\"color:var(--warn)\">ยังไม่ได้ใส่คีย์</span>"))
       + (rv.cast ? `<p class="fine">Gemini อ่านได้แค่ผู้บรรยายคนเดียว คลิปนี้มีหลายเสียง</p>`
         : opt("gemini", "Google Gemini", `เสียง ${esc(st?.preview?.voice || "")} อ่านทั้งบทในครั้งเดียว ฟรีตามโควตารายวัน`
+          + (gm?.usage ? ` · ${geminiUsage(gm.usage)}` : "")
           + (gm?.set ? "" : " · <span style=\"color:var(--warn)\">ยังไม่ได้ใส่คีย์</span>"))),
     actions: [{ label: "ยกเลิก" }, { label: "พากย์เลย", primary: true, icon: "mic", value: true }],
   }) && ($("dialogBody").querySelector('input[name="realVoice"]:checked')?.value || "elevenlabs");

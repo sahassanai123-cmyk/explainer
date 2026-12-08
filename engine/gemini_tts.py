@@ -14,6 +14,7 @@ import os
 import struct
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 import wave
@@ -22,6 +23,8 @@ from pathlib import Path
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
 MODELS = "https://generativelanguage.googleapis.com/v1beta/models"
 VAR = "GEMINI_API_KEY"
+USAGE = Path.home() / ".explainer" / "gemini_usage.json"
+DAILY_LIMIT = 10  # a guess at the free tier's requests a day; profile tts.gemini.daily_limit overrides
 
 
 def user_var(name):
@@ -55,6 +58,7 @@ def _post(body, key, timeout=180):
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "replace")[:400]
         if e.code == 429:
+            mark_out()
             raise GeminiError("Gemini: ใช้โควตาฟรีวันนี้หมดแล้ว (429)") from None
         raise GeminiError(f"Gemini HTTP {e.code}: {detail}") from None
 
@@ -99,7 +103,73 @@ def speak(text, out_wav, voice="Charon", model="gemini-3.8-flash-tts", style=Non
             rate = int(mime.split("rate=")[1].split(";")[0])
         raw = _wav_from_pcm(raw, rate)
     Path(out_wav).write_bytes(raw)
+    record()
     return out_wav
+
+
+# Daily request count. Google resets the free quota at midnight Pacific time (15:00 in Thailand,
+# 14:00 while the US is on summer time), so the count goes by the Pacific date.
+def _nth_sunday(year, month, n):
+    import datetime as dt
+    d = dt.date(year, month, 1)
+    d += dt.timedelta(days=(6 - d.weekday()) % 7 + 7 * (n - 1))
+    return d
+
+
+def _pacific_offset(ts):
+    import datetime as dt
+    utc = dt.datetime.fromtimestamp(ts, dt.timezone.utc).replace(tzinfo=None)
+    start = dt.datetime.combine(_nth_sunday(utc.year, 3, 2), dt.time(10))  # 02:00 PST
+    end = dt.datetime.combine(_nth_sunday(utc.year, 11, 1), dt.time(9))    # 02:00 PDT
+    return -7 if start <= utc < end else -8
+
+
+def quota_day(ts=None):
+    import datetime as dt
+    ts = time.time() if ts is None else ts
+    return dt.datetime.fromtimestamp(ts + _pacific_offset(ts) * 3600, dt.timezone.utc).date().isoformat()
+
+
+def _load_usage():
+    try:
+        return json.loads(USAGE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_usage(data):
+    USAGE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = USAGE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    os.replace(tmp, USAGE)
+
+
+def record(ts=None):
+    """One request that Gemini answered with audio."""
+    data = _load_usage()
+    data["calls"] = (data.get("calls", []) + [ts or time.time()])[-200:]
+    _save_usage(data)
+
+
+def mark_out():
+    """Gemini said the quota is used up (429) for today."""
+    data = _load_usage()
+    data["out_day"] = quota_day()
+    _save_usage(data)
+
+
+def usage(limit=DAILY_LIMIT):
+    """{"used", "limit", "out", "resets"}: requests made today (Pacific date), whether Gemini
+    already refused, and when the quota resets (epoch seconds)."""
+    import datetime as dt
+    data, now = _load_usage(), time.time()
+    today = quota_day(now)
+    used = sum(1 for t in data.get("calls", []) if quota_day(t) == today)
+    out = data.get("out_day") == today
+    midnight = dt.datetime.fromisoformat(today).replace(tzinfo=dt.timezone.utc) + dt.timedelta(days=1)
+    resets = midnight.timestamp() - _pacific_offset(now) * 3600
+    return {"used": max(used, limit) if out else used, "limit": limit, "out": out or used >= limit,
+            "resets": resets}
 
 
 def wav_seconds(path):

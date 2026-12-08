@@ -36,6 +36,7 @@ async function openSettings() {
           : `พรีวิวใช้ Edge TTS (${esc(st.voice.preview || "")}) ฟรี ถ้า Edge ไม่ตอบจะใช้เสียง Google แปลภาษาแทน`}</p>
         <p class="fine">ตอนกด "พากย์เสียงจริง" เลือกได้ว่าจะใช้ ElevenLabs (ใช้เครดิต) หรือ Gemini (เสียง ${esc(st.preview?.voice || "")} ฟรีตามโควตารายวัน ต้องใส่คีย์ด้านล่าง)</p>
         <div class="state ${st.gemini?.set ? "ok" : "bad"}">Google AI Studio: ${st.gemini?.set ? `ใส่คีย์แล้ว (${esc(st.gemini.masked)})` : "ยังไม่ได้ใส่คีย์ (ใช้เสียง Edge)"}</div>
+        ${st.gemini?.set && st.gemini.usage ? `<p class="fine">Gemini ${geminiUsage(st.gemini.usage)} นับทุกครั้งที่ขอเสียงจาก Gemini (พรีวิวด้วย เพราะใช้โควตาเดียวกัน)</p>` : ""}
         <div class="line"><input id="gmKey" type="password" placeholder="${st.gemini?.set ? "ใส่คีย์ใหม่เพื่อเปลี่ยน" : "วาง API key จาก aistudio.google.com"}" autocomplete="off"><button type="button" id="gmSave">บันทึก</button>${st.gemini?.set ? `<button type="button" id="gmDel" class="ghost">ลบ</button>` : ""}</div>
         <p class="fine">หาคีย์ได้ที่ aistudio.google.com › Get API key (ฟรี) คีย์เก็บไว้ในตัวแปรของ Windows บนเครื่องนี้เท่านั้น</p>
         <p class="fine" id="gmMsg"></p>
