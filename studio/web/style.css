@@ -58,7 +58,7 @@ button.icon.sm .ic { width: 16px; height: 16px; }
 
 /* top bar */
 #top { grid-row: 1; display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.brand { font-weight: 600; background: transparent; border: 0; padding: 4px 8px; }
+.brand { background: transparent; border: 0; padding: 4px 6px; }
 #crumb { display: flex; align-items: center; gap: 7px; padding-left: 12px; border-left: 1px solid var(--line); color: var(--muted); min-width: 0; }
 #projectName { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tools { display: flex; align-items: center; gap: 8px; }
@@ -751,8 +751,6 @@ main#workspace { overflow: hidden; }
 /* small desktops: the top bar keeps its icons, drops some words */
 @media (max-width: 1500px) {
   #top { gap: 5px; }
-  .brand { font-size: 0; gap: 0; }
-  .brand .logo { font-size: 14px; }
   #voicePill { display: none; }
 }
 @media (max-width: 1400px) {
