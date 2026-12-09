@@ -430,7 +430,10 @@ const SCENES = {
     fitLater(b, L(930, 930));
     const y2 = y + L(450, 400);
     if (s.name) label(scene, s.name, x, y2, t + 6 * F).style.fontSize = L("34px", "30px");
-    if (s.years) slam(scene, s.years, x, y2 + 50, "big acc", L(96, 90), t + 10 * F, { sound: false });
+    // the years follow the name, but when the name lands at the very end of the line they come in
+    // earlier, so they have finished sliding in before the cut
+    if (s.years) slam(scene, s.years, x, y2 + 50, "big acc", L(96, 90),
+                      Math.max(line.start + 8 * F, Math.min(t + 10 * F, line.end - 12 * F)), { sound: false });
     const thai = [c.setup, c.accent && `<span class="acc">${c.accent}</span>`, c.tail].filter(Boolean).join(" ");
     // the caption may just repeat the name ("[Eminem]"); the title already shows it
     const plain = [c.setup, c.accent, c.tail].filter(Boolean).join(" ").replace(/\s+/g, "").toUpperCase();
