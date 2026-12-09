@@ -43,7 +43,10 @@ PROMPT = """เขียนข้อความโพสต์คลิปภ�
   - ตัวอย่างรูปแบบ (ดูแค่โครง ห้ามลอกเนื้อหา):
     "The Notorious B.I.G." อัลบั้มแรกชื่อ 'พร้อมจะตาย' อัลบั้มที่สองชื่อ 'ชีวิตหลังความตาย' แล้วมันวางแผงแค่ 16 วันหลังเขาถูกยิงตาย บังเอิญจริงเหรอ?
     "Eminem" แร็ปเปอร์คนแรกที่ได้ออสการ์ ทำไมคืนประกาศรางวัลเขาถึงนอนหลับอยู่ที่บ้าน? จากเด็กที่เรียนเกรดเก้าซ้ำสามปี สู่ 15 แกรมมี่ และเพลงที่ติดสถิติกินเนสส์
-{viral_rule}- ใช้เฉพาะข้อเท็จจริงที่อยู่ในบทหรือในรายการข้อเท็จจริง ห้ามเพิ่มตัวเลขหรือข้อมูลใหม่
+{viral_rule}- ชื่อเฉพาะทุกชื่อ (คน วง เพลง อัลบั้ม ค่าย แบรนด์ ทีม สถานที่ต่างประเทศ) เขียนเป็นภาษาอังกฤษตามที่คนรู้จัก ทั้งใน title, description และ fb_caption เช่น 50 Cent, Eminem, Dr. Dre, In Da Club, Coca-Cola, Queens
+  - บทพากย์ด้านล่างเขียนชื่อเป็นคำอ่านภาษาไทยเพื่อให้เสียงพากย์อ่านถูกเท่านั้น (ฟิฟตี้เซ็นต์ เอ็มมิเน็ม) ห้ามลอกคำอ่านเหล่านั้นมาใส่ในโพสต์ ใช้ชื่ออังกฤษจากรายการชื่อด้านล่างแทน
+  - แท็กใส่ได้ทั้งชื่ออังกฤษและคำอ่านไทย (คนค้นทั้งสองแบบ) แต่ชื่ออังกฤษมาก่อน
+- ใช้เฉพาะข้อเท็จจริงที่อยู่ในบทหรือในรายการข้อเท็จจริง ห้ามเพิ่มตัวเลขหรือข้อมูลใหม่
 - ภาษาไทยที่คนไทยพูดจริง ไม่ใช้สำนวนแบบ AI เช่น "มาดูกัน!" หรือ "บอกเลยว่า"
 
 ช่อง: {channel}
@@ -51,6 +54,9 @@ PROMPT = """เขียนข้อความโพสต์คลิปภ�
 
 บทพากย์:
 {script}
+
+ชื่อเฉพาะในคลิป (ชื่อจริงภาษาอังกฤษ และคำอ่านไทยที่ใช้ในบท):
+{names}
 
 ข้อเท็จจริงที่เช็กแล้ว:
 {facts}
@@ -76,7 +82,8 @@ def draft(project):
     says = "\n".join(f"{i + 1}. {l['say']}" for i, l in enumerate(script["lines"]))
     facts = "\n".join(f"- {f.get('claim')} ({f.get('source')})" for f in studio.get("facts", []) if isinstance(f, dict)) or "-"
     viral_rule = VIRAL_RULE.format(category=script.get("category") or "-") if style == "viral" else ""
-    prompt = PROMPT.format(script=says, facts=facts, style=style, channel=channel or "-", viral_rule=viral_rule,
+    names = ", ".join(str(n) for n in studio.get("names", []) if n) or "-"
+    prompt = PROMPT.format(script=says, facts=facts, names=names, style=style, channel=channel or "-", viral_rule=viral_rule,
                            channel_line=f" และบรรทัดสุดท้ายชวนติดตาม {channel}" if channel else "")
     exe = server.claude_exe()
     if not exe:
