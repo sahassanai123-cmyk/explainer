@@ -21,6 +21,9 @@ AW = 1.0                         # arm and leg thickness
 LEG = 2.0
 UPPER_ARM = 1.05                 # shoulder to elbow; the rest down to the fingertips is 0.95
 UPPER_LEG = 1.05
+HEAD_Z = 0.66                    # head centre above the neck
+HEAD_SCALE = (0.96, 0.86, 0.95)  # our head box -> about the classic head's size
+HEAD_BEVEL = 0.42                # the classic head is round at the top and the sides
 
 # template rects (x, y, w, h): front, back, outer side, inner side, up, down.
 # "out"/"in" for a limb; for the torso "r" is the character's right side, "l" its left
@@ -151,7 +154,10 @@ def build(rig, cid, look, box, empty, dark=False, glow_eyes=None):
     rig.hip = empty(f"{cid}_hip", (0, 0, LEG), rig.root)
     rig.torso = tbox(f"{cid}_torso", (TW, TD, TH), TORSO, 0, 1, upper, rig.hip, (0, 0, TH))
     rig.neck = empty(f"{cid}_neck", (0, 0, TH), rig.hip)
-    rig.head = box(f"{cid}_head", (1.25, 1.2, 1.2), (0, 0, 0.68), skin, bevel=0.26, parent=rig.neck, **k)
+    rig.head = box(f"{cid}_head", (1.25, 1.2, 1.2), (0, 0, HEAD_Z), skin, bevel=HEAD_BEVEL, parent=rig.neck, **k)
+    # Roblox's classic head is rounder and shallower than our box: hats and hair are made for it, so
+    # shrink the box (face and drawn hair with it) and hang the catalog items off the neck instead
+    rig.head.scale = HEAD_SCALE
     if not dark:
         face_parts(rig.head, L, box)
     elif glow_eyes:
@@ -169,9 +175,11 @@ def build(rig, cid, look, box, empty, dark=False, glow_eyes=None):
     for a in man["accessories"]:
         data = json.load(open(a["mesh"], encoding="utf-8"))
         m = img_mat(a.get("texture"), alpha=True, dark=dark)
-        part = rig.head if a["part"] == "head" else rig.torso
-        o = mesh_obj(f"{cid}_acc{a['id']}", data, m, part)
-        if part is rig.torso:  # torso attachments are given from the torso centre
+        if a["part"] == "head":
+            o = mesh_obj(f"{cid}_acc{a['id']}", data, m, rig.neck)
+            o.location = (0, 0, HEAD_Z)
+        else:  # torso attachments are given from the torso centre
+            o = mesh_obj(f"{cid}_acc{a['id']}", data, m, rig.torso)
             o.location = (0, 0, -TH / 2)
     rig.sh, rig.el, rig.hp, rig.kn = {}, {}, {}, {}
     fa = UPPER_ARM / 2.0
