@@ -44,7 +44,7 @@ async function openSettings() {
       <div class="setRow">
         <h4>${icon("user")}ชื่อช่อง (แยกตามสไตล์)</h4>
         <p class="fine">คลิปใหม่ของแต่ละสไตล์จะใส่ชื่อนี้ให้เอง เว้นว่างได้ถ้าไม่ต้องการ และแก้เป็นชื่ออื่นได้ทีละคลิปในหน้าสร้างคลิป</p>
-        ${[["explainer", "อธิบาย", "ป้ายมุมซ้ายบน เช่น BEHIND THE PITCH"], ["documentary", "สารคดี", "ป้าย @ ตรงกลางด้านล่าง เช่น @BehindThePitch"], ["editorial", "นิตยสาร", "ป้าย @ ตรงกลางด้านล่าง"], ["viral", "ไวรัล", "ป้าย @ ตรงกลางด้านล่าง"]]
+        ${[["explainer", "อธิบาย", "ป้ายมุมซ้ายบน เช่น BEHIND THE PITCH"], ["documentary", "สารคดี", "ป้าย @ ตรงกลางด้านล่าง เช่น @BehindThePitch"], ["editorial", "นิตยสาร", "ป้าย @ ตรงกลางด้านล่าง"], ["viral", "ไวรัล", "ป้าย @ ตรงกลางด้านล่าง"], ["town", "เมือง 3D", "ป้าย @ ตรงกลางด้านล่าง"]]
           .map(([k, name, ph]) => `<div class="line"><label style="min-width:70px">${name}</label><input class="chIn" data-style="${k}" value="${esc(st.channels?.[k] || "")}" placeholder="${ph}" maxlength="40"></div>`).join("")}
         <div class="line"><button type="button" id="chSave">บันทึกชื่อช่อง</button><span class="fine" id="chMsg"></span></div>
       </div>

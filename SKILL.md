@@ -1,6 +1,6 @@
 ---
 name: explainer
-description: Make a short Thai explainer video (dark motion-graphics style, a real-photo documentary, an editorial magazine-collage music-history clip with real song hooks, or a viral-footage story of at most 40 seconds that finds a viral clip by category and edits its real footage; ElevenLabs voice, synced kinetic captions and sound effects) from just a topic. Use for "/explainer <topic>", "ทำคลิปอธิบาย ...", artist or song history clips, viral animal/funny/kindness clip stories ("ทำคลิปไวรัล"), or when the user asks to change the saved video defaults (font, length, voice, colours, ending).
+description: Make a short Thai explainer video (dark motion-graphics style, a real-photo documentary, an editorial magazine-collage music-history clip with real song hooks, a viral-footage story of at most 40 seconds that finds a viral clip by category and edits its real footage, or a "ในเมืองนี้…" twist story in blocky 3D characters rendered with Blender; ElevenLabs voice, synced kinetic captions and sound effects) from just a topic. Use for "/explainer <topic>", "ทำคลิปอธิบาย ...", artist or song history clips, viral animal/funny/kindness clip stories ("ทำคลิปไวรัล"), blocky-3D town stories ("ในเมืองนี้…", "ทำคลิปเมือง 3D"), or when the user asks to change the saved video defaults (font, length, voice, colours, ending).
 ---
 
 # /explainer
@@ -675,6 +675,72 @@ hashtags; the YouTube title is the same kind of line.
 captions readable), the footage owner and licence, the estimated length and credits. A free draft:
 `python studio/voice.py <project>` then `python engine/make.py <project> --free-voice --draft`.
 Then the real voice and `make.py` as usual; the output is `<name>.mp4` (9:16 only, at most 40 s).
+
+## Town stories (blocky 3D, "ในเมืองนี้…")
+
+A fifth style: an original short story set in a town with one strange rule ("ในเมืองนี้ เงาฆ่าเจ้าของได้"),
+told in moving 3D shots of blocky toy-like characters, **one shot per line**, big karaoke subtitles,
+a title kept at the top, and a twist at the end. 9:16, about 60 s (`check.py` errors past 75). Use it
+when the user asks for "ในเมืองนี้…" stories, Roblox-like story shorts, or a Studio message carries
+`[สไตล์ เมือง3D]`. Inspiration: blocky-avatar story channels; never copy a channel, a game's assets,
+logos, maps or characters: everything is built from primitives by `engine/town/kit.py` (Blender, headless).
+
+**Story.** 12–16 lines, about `(60 - 1.5) * chars_per_sec` spoken characters. Line 1 states the town's
+rule as the hook (ในเมืองนี้ …). Then: what the rule does to people (show it happen once), the one
+person it does not fit, what everyone thinks, the turn, and the **twist** that re-reads everything
+before it. Last line: a question to the viewer + follow. Write as the storyteller in `writing.md`.
+Original stories only: never retell another creator's episode.
+
+**script.json**
+
+```json
+{ "name": "shadow-town", "style": "town", "title": "ในเมืองนี้ [เงา]ฆ่าเจ้าของได้",
+  "actors": { "ton": { "skin": "#f2c84b", "shirt": "#e8553a", "pants": "#2c3e66", "hair": "#2b1d14",
+                       "hair_style": "spiky", "face": "smile" } },
+  "lines": [
+    { "say": "ในเมืองนี้ เงาของทุกคน ฆ่าเจ้าของได้",
+      "scene": { "set": "street", "time": "dusk", "sun": "front",
+        "cast": [ { "id": "ton", "at": [3, 0], "act": "look_down", "face": 200, "look": { "face": "scared" },
+                    "shadow": { "rise": [[0, 0], [1.2, 0], [2.6, 1]], "eyes": "#ff2a2a", "figure_act": "reach" } } ],
+        "cam": { "move": "low", "target": "ton", "dist": 13 }, "hl": ["ฆ่า"] } } ] }
+```
+
+- `title`: kept at the top of every frame; `[words]` turn red. `actors`: id → look: `skin`, `shirt`,
+  `pants`, `shoes`, `hair`, `hair_style` (`short` `spiky` `long` `bun` `none`), `face` (`smile`
+  `neutral` `sad` `scared` `angry` `blank`), `hat: "cap"` + `hat_color`, `glow` (glowing eyes colour).
+  Give every actor a different shirt colour and hairstyle so viewers tell them apart.
+- `scene.set`: `street` (road along Y, x −6..6; sidewalks x ±6..10; houses beyond ±12), `plaza` (open
+  light square around 0,0, fountain at 0,24), `room` (inside: bed, desk, window), `void` (empty dark
+  floor for a memory or a close-up). `time`: `day` `dusk` `night`.
+  Shadows read best on light ground (`plaza`, sidewalks): put shadow shots there.
+- `cast`: `id`, `at: [x, y]`, `to: [x, y]` (walks/runs there; `speed`, `delay` seconds, `then` the act
+  once arrived), `act` (`idle` `walk` `run` `sneak` `talk` `wave` `point` `scared` `look_down`
+  `look_back` `shrug` `jump` `fall` `sit` `reach` `cheer` `freeze`), `face` (degrees, when not walking),
+  `look` (overrides the actor's look for this shot, e.g. `{"face": "scared"}`), `sink: [[s, depth]…]`
+  (sinks into the ground), `shadow`: the character's own shadow acting on its own: `act`, `stay: true`
+  (stays where the character started), `at`, `rise` (0 on the ground … 1 standing up as a dark
+  figure; a number or `[[s, value]…]`), `eyes` (glowing eye colour), `figure_act`.
+- `scene.sun`: `back` (default: behind the subject as the camera sees it, so shadows stretch towards
+  the lens), `side`, `front` (lights the face; shadows fall behind), or `sun_az`/`sun_el` outright.
+- `cam`: `move` (`push` `pull` `orbit` `dolly` `low` `top` `follow` `static` `close` `crane`),
+  `target` (an actor id, or `<id>_shadow` for the middle of its shadow), `az` (degrees around the
+  target, **0 = in front of its face**, 180 = behind), `el`, `dist`, `dist_to`, `az_to`, `el_to`,
+  `lens`, `lens_to`, `height`, `look_at: [x, y, z]`, `shake`. Vary the move from line to line
+  (`check.py` warns on repeats). On a street the camera is kept out of the houses, and set pieces
+  between the lens and the subject are hidden from the camera.
+- Overlays the HTML layer adds (no re-render): `hl` (words underlined in the karaoke line), `punch`,
+  `freeze`, `sfx`, as in viral clips. No music unless the user asks ("music": a mood, as in viral).
+
+**Make it.**
+1. Write script.json, `check.py`, then `python engine/town.py <project> --stills` (about 1 min:
+   one still per line at 60% of the shot) and **Read `build/town/stills.png`**: every subject in
+   frame and readable, the shadow or action the line is about visible, nothing blocking the lens.
+   Fix the shot (camera az/dist, set, sun) and re-render only that line: `--lines 3,7`.
+2. Review stop as usual, with `script.txt` and `stills.png`.
+3. A free draft: `python studio/voice.py <project>` then `python engine/make.py <project> --free-voice
+   --draft` (half-size shots, a few minutes). Final: `make.py` renders the full-size shots from the
+   real voice's line lengths (about 0.5 s a frame on the RTX 4060: ~15 min for 60 s; run it in the
+   background), each shot cached in `media/shot-NN.mp4`, so changing one line re-renders one shot.
 
 ## Troubleshooting
 

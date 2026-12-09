@@ -128,6 +128,7 @@ const PRESETS = [
 ];
 const shapeOf = (w, h, max = 46) => { const k = max / Math.max(w, h); return `<span class="shape" style="width:${Math.round(w * k)}px;height:${Math.round(h * k)}px"></span>`; };
 const NEW_STYLES = [
+  ["town", "เมือง 3D"],
   ["viral", "ไวรัล"],
   ["editorial", "นิตยสาร"],
   ["documentary", "สารคดี"],
@@ -145,7 +146,7 @@ function drawNewForm() {
   const defs = S.chanDefaults || {};
   // the clip's type (category): what kind of clip is made; the channel is a separate choice below
   $("ncStyle").innerHTML = NEW_STYLES.map(([k, n]) =>
-    `<button type="button" data-s="${k}" class="${k === NF.style ? "on" : ""}"><b>${n}</b><i class="both">${k === "explainer" ? "ขนาดเดียว" : k === "viral" ? "9:16" : "9:16 + 16:9"}</i></button>`).join("");
+    `<button type="button" data-s="${k}" class="${k === NF.style ? "on" : ""}"><b>${n}</b><i class="both">${k === "explainer" ? "ขนาดเดียว" : k === "viral" || k === "town" ? "9:16" : "9:16 + 16:9"}</i></button>`).join("");
   for (const b of $("ncStyle").children) b.onclick = () => {
     NF.style = b.dataset.s; NF.ch = null; NF.typing = false; localStorage.setItem("newStyle", NF.style); drawNewForm();
   };
@@ -170,7 +171,8 @@ function drawNewForm() {
   $("ncCh").oninput = () => { NF.ch = $("ncCh").value.trim(); };
   $("ncSizeBox").hidden = NF.style !== "explainer";
   // a viral clip picks its own story when no topic is given, and is always at most 40 s
-  $("ncTopic").placeholder = NF.style === "viral" ? "ว่างไว้ได้ หรือใส่หมวด เช่น สัตว์ ตลก" : "หัวข้อ";
+  $("ncTopic").placeholder = NF.style === "viral" ? "ว่างไว้ได้ หรือใส่หมวด เช่น สัตว์ ตลก"
+    : NF.style === "town" ? "ในเมืองนี้... เช่น ในเมืองนี้ เงาฆ่าเจ้าของได้" : "หัวข้อ";
   $("ncLen").closest(".nField").hidden = NF.style === "viral";
   $("viralBatchBtn").hidden = NF.style !== "viral";
   $("ncSizes").innerHTML = PRESETS.map((p, k) =>
@@ -282,7 +284,7 @@ async function createClip(topic, len, w, h, style = "explainer", chTag = "", res
   $("newBtn").disabled = true;
   try {
     // a documentary always goes out in both sizes, so it carries no size of its own
-    const size = style === "documentary" ? " [สไตล์ สารคดี]" : style === "editorial" ? " [สไตล์ นิตยสาร]" : style === "viral" ? " [สไตล์ ไวรัล]"
+    const size = style === "documentary" ? " [สไตล์ สารคดี]" : style === "editorial" ? " [สไตล์ นิตยสาร]" : style === "viral" ? " [สไตล์ ไวรัล]" : style === "town" ? " [สไตล์ เมือง3D]"
       : w === 1080 && h === 1920 ? "" : ` [ขนาด ${w}x${h}]`;
     const job = await api("/api/chat", { method: "POST", body: resume ? { slug: null, topic, resume, text: RESUME }
       : { slug: null, topic, text: topic + (len ? ` (ความยาว ${len} วินาที)` : "") + size + chTag } });

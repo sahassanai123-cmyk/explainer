@@ -72,7 +72,7 @@ def view_size(slug, script):
     return VIEW_FMT.get(slug) if VIEW_FMT.get(slug) in sizes else (sizes[0] if sizes else None)
 
 
-STYLES = ("explainer", "documentary", "editorial", "viral")
+STYLES = ("explainer", "documentary", "editorial", "viral", "town")
 
 
 def channel_defaults(profile=None):

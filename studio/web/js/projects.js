@@ -26,7 +26,7 @@ $("projSearch").oninput = () => drawProjects();
 // ---- the recent clips: two-column cards (cover, type, channel, title, what is done), grouped by day.
 // Filters combine: a period (today / this week / this month), a channel, a type (the clip's style,
 // never a channel), a state (exported, scheduled, posted) and the search box. Kept across visits.
-const STYLE_NAME = { explainer: "อธิบาย", documentary: "สารคดี", editorial: "นิตยสาร", viral: "ไวรัล" };
+const STYLE_NAME = { explainer: "อธิบาย", documentary: "สารคดี", editorial: "นิตยสาร", viral: "ไวรัล", town: "เมือง 3D" };
 const chanKey = c => String(c || "").toLowerCase().replace(/[^a-z0-9฀-๿]/g, "");
 const PF = Object.assign({ period: "", chan: "", type: "", state: "" }, JSON.parse(localStorage.getItem("projFilters") || "{}"));
 async function renameClip(slug) {
