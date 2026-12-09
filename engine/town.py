@@ -67,6 +67,33 @@ def shot_spec(scene):
     return {k: v for k, v in scene.items() if k not in OVERLAY_KEYS}
 
 
+def with_roblox(actors, base):
+    """Actors whose look has "roblox" items: fetch and prepare them (town/rbx.py) and point the look at
+    the manifest kit.py reads. Others pass through unchanged."""
+    out = {}
+    for a, L in actors.items():
+        if isinstance(L, dict) and L.get("roblox"):
+            sys.path.insert(0, str(KIT.parent))
+            import rbx
+            d = Path(base) / "rbx" / a
+            rbx.prepare(L["roblox"], d, L)
+            L = {**L, "rbx_manifest": str(d / "manifest.json").replace("\\", "/")}
+        out[a] = L
+    return out
+
+
+def source_of(look):
+    """The character sheet's "Model / source" line: what the model is built from, item by item."""
+    if not look.get("rbx_manifest"):
+        return SOURCE
+    man = json.loads(Path(look["rbx_manifest"]).read_text(encoding="utf-8"))
+    items = [f"{it['name']} (Roblox catalog #{it['id']}, by {it['creator']}, free, {it['url']})" for it in man.get("items", [])]
+    drawn = list(man.get("drawn", [])) + list((look.get("roblox") or {}).get("draw", []))
+    return ("Roblox-style R15 blocky body (engine/town/r15.py)"
+            + ("; items: " + "; ".join(items) if items else "")
+            + ("; drawn by us: " + ", ".join(drawn) if drawn else ""))
+
+
 def job_for(project, script, i, line, tl_line, half, still):
     fmt = {**load_profile()["format"], **(script.get("format") or {})}
     w, h = (fmt["width"], fmt["height"])
@@ -77,9 +104,10 @@ def job_for(project, script, i, line, tl_line, half, still):
     actors = {a: script.get("actors", {}).get(a, {}) for a in {c["id"] for c in spec.get("cast", [])}}
     samples = 8 if half else int(script.get("samples", 16))
     key = hashlib.md5(json.dumps([spec, actors, secs, w, h, samples, fmt.get("fps", 30),
-                                  hashlib.md5(KIT.read_bytes()).hexdigest()], sort_keys=True).encode()).hexdigest()[:16]
+                                  hashlib.md5(b"".join((KIT.parent / f).read_bytes() for f in ("kit.py", "chars.py", "r15.py", "rbx.py"))).hexdigest()], sort_keys=True).encode()).hexdigest()[:16]
     town = build_dir(project) / "town"
     town.mkdir(exist_ok=True)
+    actors = with_roblox(actors, town)
     n = f"{i + 1:02d}"
     job = {"seconds": secs, "fps": fmt.get("fps", 30), "width": w, "height": h, "samples": samples,
            "cast": actors, "shot": spec}
@@ -205,7 +233,7 @@ def lock_state(project, script):
 def render_sheet(project, script, workers):
     town = build_dir(project) / "town" / "chars"
     town.mkdir(parents=True, exist_ok=True)
-    actors = script.get("actors") or {}
+    actors = with_roblox(script.get("actors") or {}, town.parent)
     jobs = []
     for a, L in actors.items():
         jf = town / f"job-{a}.json"
@@ -229,7 +257,7 @@ def render_sheet(project, script, workers):
         data["actors"].append({"id": a, "name": L.get("name", a), "role": L.get("role", ""),
                                "personality": L.get("personality", ""), "identity": L.get("identity", ""),
                                "special": L.get("special", ""), "protagonist": bool(L.get("protagonist")),
-                               "source": SOURCE, "fields": chars.describe(L),
+                               "source": source_of(L), "fields": chars.describe(L),
                                "images": {v: str(town / f"{a}-{v}.png") for v in ("front", "three", "side", "back", "face")}})
     (build_dir(project) / "town" / "sheet.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     subprocess.check_call(["node", str(ENGINE / "town" / "sheet.mjs"), str(project)], cwd=ENGINE)
@@ -238,7 +266,7 @@ def render_sheet(project, script, workers):
         md += [f"## {x['name']} ({x['id']}){' · ตัวเอก' if x['protagonist'] else ''}", "",
                f"- บทบาท: {x['role']}", f"- บุคลิก: {x['personality']}", f"- ภาพจำ: {x['identity']}"]
         md += [f"- จุดพิเศษ: {x['special']}"] if x["special"] else []
-        md += [f"- {k}: {v}" for k, v in x["fields"]] + [f"- Model / source: {SOURCE}",
+        md += [f"- {k}: {v}" for k, v in x["fields"]] + [f"- Model / source: {x['source']}",
                "- ภาพอ้างอิง: " + ", ".join(f"build/town/chars/{x['id']}-{v}.png" for v in x["images"]), ""]
     md += [f"- {n['level'].upper()}: {n['text']}" for n in notes]
     (Path(project) / "characters.md").write_text("\n".join(md) + "\n", encoding="utf-8")

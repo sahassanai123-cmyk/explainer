@@ -682,8 +682,9 @@ A fifth style: an original short story set in a town with one strange rule ("ใ
 told in moving 3D shots of blocky toy-like characters, **one shot per line**, big karaoke subtitles,
 a title kept at the top, and a twist at the end. 9:16, about 60 s (`check.py` errors past 75). Use it
 when the user asks for "ในเมืองนี้…" stories, Roblox-like story shorts, or a Studio message carries
-`[สไตล์ เมือง3D]`. Inspiration: blocky-avatar story channels; never copy a channel, a game's assets,
-logos, maps or characters: everything is built from primitives by `engine/town/kit.py` (Blender, headless).
+`[สไตล์ เมือง3D]`. Inspiration: blocky-avatar story channels; never copy a channel's episodes, maps
+or characters. Characters are Roblox-style R15 avatars dressed in free Roblox catalog items (below);
+sets, cameras and lights are built by `engine/town/kit.py` (Blender, headless).
 
 **Story.** 12–16 lines, about `(60 - 1.5) * chars_per_sec` spoken characters. Line 1 states the town's
 rule as the hook (ในเมืองนี้ …). Then: what the rule does to people (show it happen once), the one
@@ -706,11 +707,25 @@ look changes after it).
 - `--sheet` renders every actor from the front, three-quarter, side, back and a face close-up and lays
   them out with every field in `characters.png` (all characters together) and `characters.md`.
   **Read `characters.png`** before showing it: no two alike, the protagonist fits the story.
-- **Assets.** Characters are built by `engine/town/kit.py` from primitives: original, no licence to
-  check. Do not import models from the Roblox Creator Store or Marketplace: they are licensed for use
-  inside Roblox, not for rendering in outside videos. A model from another library is allowed only
-  when its licence (e.g. CC0, CC-BY with credit) is verified on its own page and recorded with its
-  real URL; never invent an asset ID or URL.
+- **Assets: Roblox R15 avatars in free catalog items** (the user's decision, 2026-12-09: any look is
+  fine as long as the item is free). An actor with a `"roblox"` block becomes an R15 blocky body
+  (`engine/town/r15.py`) wearing real catalog items that `engine/town/rbx.py` downloads straight from
+  Roblox's asset servers into `build/town/rbx/<actor>/` (no Roblox Studio needed):
+  `"roblox": {"shirt": id, "pants": id, "tshirt": id, "accessories": [id, …], "draw": ["hair", "bow", …]}`.
+  - Find items with `python engine/town/rbx.py browse <hair|hat|face_acc|back|neck|shirt|pants|tshirt> <keyword|-> <sheet.png> [pages]`
+    and **read the picture**; every id comes from that search, never from memory or invention.
+    `rbx.py info <id>…` shows name, creator, price. `prepare` refuses any item that is not free.
+  - Only items marked neither `[layered]` (fitted to the body at run time; not supported) nor
+    `[locked 401]` (newer community items need a signed-in download) work: in practice the
+    Roblox-made free items (about 12 hairs, caps and fedoras, a few glasses, 14 classic shirts,
+    8 pants, 100+ t-shirts).
+  - When no free item fits, leave `shirt`/`pants` out and the actor's own `top`/`bottom`/`shoes` words
+    are drawn as a classic clothing template; `draw` lists the hair (`"hair"`) and accessory kinds
+    (`cap`, `backpack`, `bow`, …) drawn from the look's words. Faces are always drawn (`face` + `expr`),
+    so expressions change per shot.
+  - The sheet's "Model / source" line lists every item with its catalog id, creator and URL, and
+    what was drawn. Pick items that fit the character; keep brand logos (KFC, Asahi, …) off.
+  - An actor without `"roblox"` keeps the older all-primitive blocky body.
 - After approval a shot may change only an actor's expression (`"look": {"expr": "scared"}`) or
   glowing eyes (`glow`); hair, face, clothes, accessories and build stay as approved (`check.py`).
 - Look vocabulary (`engine/town/chars.py` docstring): `build` (normal slim broad kid tall chubby),
@@ -729,7 +744,9 @@ look changes after it).
       "identity": "ฮู้ดกรมขอบแดง รองเท้าแดง ใต้ตาคล้ำ", "skin": "#f0d9b5", "build": "kid",
       "hair": { "style": "messy", "color": "#141414" }, "face": { "eyes": "tired", "brows": "thin", "extras": ["eye_bags"] },
       "expr": "neutral", "top": { "kind": "hoodie", "color": "#2b2f45", "color2": "#c0392b" },
-      "bottom": { "kind": "pants", "color": "#3a3d46" }, "shoes": "#d63a2f", "accessories": [] } },
+      "bottom": { "kind": "pants", "color": "#3a3d46" }, "shoes": "#d63a2f", "accessories": [],
+      "roblox": { "draw": ["hair"] } },
+    "kid": { "…": "…", "roblox": { "shirt": 382538059, "pants": 382537806, "accessories": [48474313] } } },
   "lines": [
     { "say": "ในเมืองนี้ เงาของทุกคน ฆ่าเจ้าของได้",
       "scene": { "set": "street", "time": "dusk", "sun": "front",

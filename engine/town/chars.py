@@ -61,7 +61,7 @@ def normalize(look):
     acc = [a if isinstance(a, dict) else {"kind": a} for a in L.get("accessories", [])]
     if L.get("hat") == "cap" and not any(a["kind"] == "cap" for a in acc):
         acc.append({"kind": "cap", "color": L.get("hat_color", "#d23a3a")})
-    out = {k: L[k] for k in ("name", "role", "personality", "identity", "special", "glow") if k in L}
+    out = {k: L[k] for k in ("name", "role", "personality", "identity", "special", "glow", "roblox", "rbx_manifest") if k in L}
     out.update({
         "skin": L.get("skin", "#f2c84b"),
         "build": L.get("build", "normal"),
@@ -139,6 +139,9 @@ def describe(look):
 def build(rig, cid, look, box, empty, dark=False, glow_eyes=None):
     """Make rig's parts. box/empty are kit.py's helpers. dark: an all-black silhouette (a shadow figure)
     with the same outline: hair and accessories included, face details left out."""
+    if (look or {}).get("rbx_manifest"):  # a Roblox R15 body in free catalog clothing (r15.py)
+        import r15
+        return r15.build(rig, cid, look, box, empty, dark=dark, glow_eyes=glow_eyes)
     L = normalize(look)
     tw, td, th, aw, ls, hs = BUILDS.get(L["build"], BUILDS["normal"])
     BLACK = "#050505"
