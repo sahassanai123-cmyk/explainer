@@ -508,6 +508,71 @@ def check_viral(project, profile, script):
     return errors, warnings, chars, est
 
 
+# Town stories (script.json "style": "town"): blocky-character 3D shots made in Blender (town.py),
+# one shot per line, karaoke subtitles, about 60 s, a twist at the end.
+TOWN_SETS = ("street", "plaza", "room", "void")
+TOWN_TIMES = ("day", "dusk", "night")
+TOWN_ACTS = ("idle", "walk", "run", "sneak", "talk", "wave", "point", "scared", "look_down", "look_back",
+             "shrug", "jump", "fall", "sit", "reach", "cheer", "freeze")
+TOWN_MOVES = ("push", "pull", "orbit", "dolly", "low", "top", "follow", "static", "close", "crane")
+TOWN_MAX_SEC = 75
+
+
+def check_town(project, profile, script):
+    errors, warnings = [], []
+    lines = script.get("lines", [])
+    cps = profile["tts"].get("chars_per_sec", 13)
+    actors = script.get("actors") or {}
+    if not actors:
+        errors.append("town: script needs \"actors\" (id -> look: skin, shirt, pants, hair, hair_style, face)")
+    if script.get("music", "none") not in VIRAL_MUSIC:
+        errors.append(f"music {script.get('music')!r}: use one of {', '.join(VIRAL_MUSIC)}")
+    prev = None
+    for n, line in enumerate(lines, 1):
+        say, s = line.get("say", ""), line.get("scene", {})
+        where = f"line {n}"
+        if not say:
+            errors.append(f"{where}: needs say")
+        if profile.get("say_thai_only"):
+            for phrase, hint in latin_problems(say, profile.get("say_glossary", {})):
+                fix = f"write it as \"{hint}\"" if hint else "write how it sounds in Thai"
+                errors.append(f"{where}: say has English \"{phrase}\"; {fix}")
+        warnings += corrected_spellings(line, profile.get("say_fixes", {}), where)
+        if s.get("set", "street") not in TOWN_SETS:
+            errors.append(f"{where}: set {s.get('set')!r}; use one of {', '.join(TOWN_SETS)}")
+        if s.get("time", "day") not in TOWN_TIMES:
+            errors.append(f"{where}: time {s.get('time')!r}; use one of {', '.join(TOWN_TIMES)}")
+        cast = s.get("cast") or []
+        if not cast:
+            warnings.append(f"{where}: nobody in the shot")
+        for c in cast:
+            if c.get("id") not in actors:
+                errors.append(f"{where}: cast {c.get('id')!r} is not in actors")
+            for k in ("act", "then"):
+                if c.get(k) and c[k] not in TOWN_ACTS:
+                    errors.append(f"{where}: {c.get('id')} {k} {c[k]!r}; use one of {', '.join(TOWN_ACTS)}")
+            sh = c.get("shadow")
+            if sh and sh.get("act") and sh["act"] not in TOWN_ACTS:
+                errors.append(f"{where}: {c.get('id')} shadow act {sh['act']!r}; use one of {', '.join(TOWN_ACTS)}")
+        cam = s.get("cam") or {}
+        if cam.get("move", "push") not in TOWN_MOVES:
+            errors.append(f"{where}: cam move {cam.get('move')!r}; use one of {', '.join(TOWN_MOVES)}")
+        if cam.get("target") and cam["target"] not in {c.get("id") for c in cast}:
+            errors.append(f"{where}: cam target {cam['target']!r} is not in this shot's cast")
+        look = (s.get("set"), cam.get("move"), cam.get("target"))
+        if prev == look:
+            warnings.append(f"{where}: same set, camera move and target as the line before: vary the shot")
+        prev = look
+        for what, c in viral_cues(s):
+            if c not in say:
+                errors.append(f"{where}: {what} cue \"{c}\" is not in say")
+    chars = sum(len(l.get("say", "")) for l in lines)
+    est = chars / cps + 1.5
+    if est > TOWN_MAX_SEC:
+        errors.append(f"about {est:.0f}s: a town story is at most {TOWN_MAX_SEC}s (aim for about 60)")
+    return errors, warnings, chars, est
+
+
 def report(lines, errors, warnings, chars, est, profile):
     for w in warnings:
         print("WARN ", w)
@@ -532,6 +597,9 @@ def main():
         report(lines, errors + e, w, chars, est, profile)
     if script.get("style") == "editorial":
         e, w, chars, est = check_editorial(project, profile, script)
+        report(lines, errors + e, w, chars, est, profile)
+    if script.get("style") == "town":
+        e, w, chars, est = check_town(project, profile, script)
         report(lines, errors + e, w, chars, est, profile)
     if script.get("style") == "viral":
         e, w, chars, est = check_viral(project, profile, script)

@@ -29,6 +29,12 @@
     -webkit-text-stroke: 7px #000; paint-order: stroke fill; line-height: 1.25;
     text-shadow: 0 2px 10px rgba(0,0,0,0.6); }
   .cap .hl { color: #ffe23d; }
+  .cap.kara { font-weight: 900; -webkit-text-stroke: 12px #000; text-shadow: 0 6px 0 #000, 0 10px 24px rgba(0,0,0,0.5); }
+  .cap.kara .w { display: inline-block; }
+  .cap.kara .w.hl { text-decoration: underline 6px #ff4d4d; text-underline-offset: 10px; }
+  .town-title { position: absolute; left: 40px; right: 40px; top: 210px; text-align: center; font-weight: 900; font-size: 70px;
+    line-height: 1.2; color: #fff; -webkit-text-stroke: 12px #000; paint-order: stroke fill; text-shadow: 0 6px 0 #000; opacity: 0; }
+  .town-title .hl { color: #ff4d4d; }
 
   .credit { position: absolute; z-index: 31; white-space: nowrap; color: #fff; background: rgba(0,0,0,0.55); font-weight: 400;
     border-radius: 10px; opacity: 0; }
@@ -264,8 +270,11 @@ function footage(scene, line, s) {
   // a slow push for the whole line; a quick settle on the cut (hard cuts feel punchier)
   const fo = s.focus || { x: 0.5, y: 0.5 };
   gsap.set(wrap, { transformOrigin: `${fo.x * 100}% ${fo.y * 100}%` });
-  tl.fromTo(wrap, { scale: 1.1 }, { scale: 1.0, duration: 6 * F, ease: "power2.out" }, line.start);
-  tl.to(wrap, { scale: 1.05, duration: Math.max(F, line.end - line.start - 6 * F), ease: "none" }, line.start + 6 * F);
+  // (a town shot moves its own 3D camera: no extra push)
+  if (!TOWN) {
+    tl.fromTo(wrap, { scale: 1.1 }, { scale: 1.0, duration: 6 * F, ease: "power2.out" }, line.start);
+    tl.to(wrap, { scale: 1.05, duration: Math.max(F, line.end - line.start - 6 * F), ease: "none" }, line.start + 6 * F);
+  }
   // punch-ins on the action: zoom fast around a point, hold, optionally back out
   for (const p of [].concat(s.punch || [])) {
     const t = when(line, p, line.start);
@@ -293,6 +302,7 @@ function footage(scene, line, s) {
 const SEG = new Intl.Segmenter("th", { granularity: "word" });
 const MEASURE = document.createElement("canvas").getContext("2d");
 let KEEP = [];
+let TOWN = false;
 const visible = s => s.replace(/[ัิ-ฺ็-๎\s]/g, "").length;
 function pieces(phrase) {
   const spans = [];
@@ -327,7 +337,53 @@ function chunks(text, max = 11) {
   return out;
 }
 
+// town: karaoke subtitles, big and bold in the lower third; each word turns yellow as it is spoken
+function karaoke(data) {
+  const host = document.getElementById("caps");
+  const size = 78, maxW = DW - 120, y = 1390;
+  data.lines.forEach(line => {
+    const hl = [].concat(line.scene.hl || []);
+    const parts = chunks(line.say, 16);
+    parts.forEach((c, k) => {
+      const d = el("div", "cap kara");
+      d.style.fontSize = size + "px";
+      d.style.top = y - size * 0.6 + "px";
+      for (const p of pieces(c.text)) {
+        if (!p.text.trim()) { d.appendChild(document.createTextNode(" ")); continue; }
+        const sp = el("span", hl.some(h => h.includes(p.text.trim()) || p.text.includes(h)) ? "w hl" : "w");
+        sp.textContent = p.text;
+        d.appendChild(sp);
+        const at = line.charT[Math.min(line.charT.length - 1, c.at + p.at)];
+        tl.fromTo(sp, { color: "#ffffff", scale: 1 }, { color: "#ffe23d", scale: 1.12, duration: 2 * F, immediateRender: false }, at);
+        tl.to(sp, { scale: 1, duration: 4 * F }, at + 2 * F);
+      }
+      host.appendChild(d);
+      MEASURE.font = `900 ${size}px ${getComputedStyle(document.body).fontFamily}`;
+      const w = MEASURE.measureText(c.text.trim()).width;
+      if (w > maxW) d.style.fontSize = size * maxW / w + "px";
+      const t0 = line.charT[Math.min(line.charT.length - 1, c.at)];
+      const t1 = k + 1 < parts.length ? line.charT[Math.min(line.charT.length - 1, parts[k + 1].at)] : line.end;
+      tl.fromTo(d, { opacity: 1, y: 14 }, { y: 0, duration: 3 * F, immediateRender: false }, t0);
+      tl.set(d, { opacity: 0 }, Math.max(t0 + F, t1));
+    });
+  });
+}
+
+// town: the story's title stays at the top ("ในเมืองนี้ [เงา]ฆ่าเจ้าของได้": [words] in yellow)
+function titleCard(data) {
+  if (!data.title) return;
+  const t = el("div", "town-title");
+  t.innerHTML = data.title.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]))
+    .replace(/\[([^\]]+)\]/g, '<span class="hl">$1</span>');
+  document.getElementById("caps").appendChild(t);
+  MEASURE.font = `900 70px ${getComputedStyle(document.body).fontFamily}`;
+  const w = MEASURE.measureText(data.title.replace(/[\[\]]/g, "")).width;
+  if (w > DW - 140) t.style.fontSize = 70 * (DW - 140) / w + "px";
+  tl.fromTo(t, { opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1, duration: 8 * F, ease: "back.out(2)" }, 0);
+}
+
 function captions(data, boxes) {
+  if (TOWN) return karaoke(data);
   const host = document.getElementById("caps");
   // subtitles: a short phrase at a time, low on the screen, like a phone clip's own captions
   const size = 50, maxW = DW - 160;
@@ -475,7 +531,9 @@ function build(data) {
   MARK_DEFAULT = pickMarkStyle(data);
   const cam = document.getElementById("camera");
   const boxes = [];
-  sfx("bottle_open", 0.02, 1);   // every viral clip opens on a bottle pop
+  TOWN = !!data.town;
+  if (!TOWN) sfx("bottle_open", 0.02, 1);   // every viral clip opens on a bottle pop
+  else sfx("whoosh", 0.02, 0.8);
   data.lines.forEach((line, i) => {
     const scene = el("div", "scene");
     cam.appendChild(scene);
@@ -495,6 +553,7 @@ function build(data) {
     }
   });
   captions(data, boxes);
+  if (TOWN) titleCard(data);
   credits(data);
   channelPill(data);
   tl.set({}, {}, data.total);

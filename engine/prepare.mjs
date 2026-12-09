@@ -16,7 +16,7 @@ export function loadProfile() {
 
 // The page a project is built with: real-photo documentaries have their own template.
 export function templateFor(script) {
-  return { documentary: "docu.html", editorial: "editorial.html", viral: "viral.html" }[script.style] || "template.html";
+  return { documentary: "docu.html", editorial: "editorial.html", viral: "viral.html", town: "viral.html" }[script.style] || "template.html";
 }
 
 // When a cue is spoken in a timeline line (null when it is not in say).
@@ -64,8 +64,22 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
   if (timeline.lines.length !== script.lines.length) {
     throw new Error("script.json lines changed since the voice was made; run tts.py first");
   }
+  // town: every line plays its rendered 3D shot (town.py), or its still while the shot is not made yet
+  if (script.style === "town") {
+    script.lines.forEach((l, i) => {
+      const n = String(i + 1).padStart(2, "0"), s = l.scene || {};
+      const shot = `media/shot-${n}.mp4`, still = `build/town/still-${n}.png`;
+      const media = existsSync(path.join(project, shot)) ? shot : existsSync(path.join(project, still)) ? still : null;
+      l.scene = { hl: s.hl, punch: s.punch, freeze: s.freeze, sfx: s.sfx, like: s.like, mark: s.mark, tweaks: s.tweaks,
+        title: s.title, type: media && media.endsWith(".png") ? "photo" : "clip", media, start: 0, loop: false,
+        missing: media ? null : "render the shot: python engine/town.py <project>" };
+    });
+  }
   timeline.lines = timeline.lines.map((l, i) => ({ ...script.lines[i], say: l.say, start: l.start, end: l.end, charT: l.charT,
     songAt: l.song }));
+  // town: big karaoke subtitles, a title card on line 1
+  timeline.town = script.style === "town";
+  timeline.title = script.title || null;
   timeline.theme = script.theme || null;
   // The channel shown in the video: the video's own (script.json "channel_name" for an explainer,
   // "channel_handle" for a documentary or editorial; present but empty means none), else the
@@ -110,7 +124,7 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
   }
   const docu = script.style === "documentary";
   // viral: real viral footage, credited like a documentary
-  const viral = script.style === "viral";
+  const viral = script.style === "viral" || script.style === "town";
   const editorial = script.style === "editorial";
   // media.py analyze: is a picture a close-up, and where is its subject (hand settings win)
   const analysisFile = path.join(project, "media", "analysis.json");

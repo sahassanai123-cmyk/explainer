@@ -24,7 +24,7 @@ def load_profile():
 #   <output_dir>/viral/<slug>/script.json ...      the project (script, media, build, history)
 #   <output_dir>/videos/viral/<name>.mp4           its exported video (a hard link: no extra space)
 # Projects made before this layout sit at <output_dir>/<slug>/ and are still found there.
-STYLES_DIRS = ("explainer", "documentary", "editorial", "viral")
+STYLES_DIRS = ("explainer", "documentary", "editorial", "viral", "town")
 VIDEOS_DIR = "videos"
 
 

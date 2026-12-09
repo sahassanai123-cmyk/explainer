@@ -9,6 +9,8 @@
     python make.py <project_dir> --free-voice   export with the Studio's free preview voice
                                                 (build/preview/, made by studio/voice.py): no credits
 
+A town story (script.json "style": "town") first renders its 3D shots with Blender (town.py).
+
 A documentary (script.json "style": "documentary") is rendered once per entry of "formats",
 as <name>-<W>x<H>.mp4, from the same voice.
 
@@ -101,6 +103,10 @@ def main():
     fps = load_profile()["format"]["fps"]
 
     script = load_script(project)
+    if script.get("style") == "town":
+        # the 3D shots, from this timeline's line lengths: stills for a preview, else every changed shot
+        run(sys.executable, "town.py", str(project), "--timeline", str(tl_file),
+            *(["--stills"] if "--preview" in flags else []), *(["--half"] if "--draft" in flags else []))
     name = script.get("name") or project.name
     # a documentary goes out in every size it lists; an explainer in its one size
     sizes = doc_sizes(script) or [None]
