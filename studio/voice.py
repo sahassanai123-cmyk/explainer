@@ -3,10 +3,11 @@
     python voice.py <project_dir>   -> <project>/build/preview/timeline.json + voice.wav
 
 One edge-tts request per line, cached by its text and voice, so editing a line
-re-voices only that line. The free edge endpoint refuses bursts of requests; a
-line it refuses is read by Google Translate's voice (gTTS, also free, no word
-timings) and edge is tried again on the next run. Only when both fail does a
-line get silence of its estimated length (marked "silent" in the timeline).
+re-voices only that line. The preview keeps one voice: the free edge endpoint
+refuses bursts of requests, so a refused line is retried with pauses (and once
+more at the end); a line it never voices gets silence of its estimated length
+(marked "silent" in the timeline) and is tried again on the next run. No other
+engine stands in, so the preview never mixes voices.
 """
 import asyncio
 import hashlib
@@ -125,25 +126,40 @@ def make(project):
     cache = build / "lines"
     cache.mkdir(parents=True, exist_ok=True)
 
-    parts, lines, t = [], [], LEAD_IN
-    edge_ok = True
-    for i, l in enumerate(script["lines"]):
+    # one voice only: every line is the Edge voice of the profile (or its cast member). Edge drops
+    # bursts of requests, so a refused line is retried with growing pauses, and lines still
+    # missing get one more round at the end; a line that never comes stays silent (timed from the
+    # speaking rate) rather than spoken by another engine in another voice.
+    files = []
+    for l in script["lines"]:
         cfg = line_voice(tts, cast, l)
         key = hashlib.sha256(json.dumps([l["say"], "edge", cfg], ensure_ascii=False).encode()).hexdigest()[:16]
-        mp3, js = cache / f"{key}.mp3", cache / f"{key}.json"
-        if not (mp3.exists() and js.exists()) and edge_ok:
-            # refused or offline: the rest of this run uses gTTS
-            edge_ok = edge_line(l["say"], cfg, mp3, js)
+        files.append((l, cfg, cache / f"{key}.mp3", cache / f"{key}.json"))
+    for rnd in range(2):
+        missing = [f for f in files if not (f[2].exists() and f[3].exists())]
+        if not missing:
+            break
+        if rnd:
+            print(f"edge-tts: {len(missing)} lines refused; trying them again", file=sys.stderr)
+            time.sleep(20)
+        for l, cfg, mp3, js in missing:
+            for wait in (0, 3, 8, 15):
+                time.sleep(wait)
+                if edge_line(l["say"], cfg, mp3, js):
+                    break
+            time.sleep(0.4)
+
+    parts, lines, t = [], [], LEAD_IN
+    for i, (l, cfg, mp3, js) in enumerate(files):
         pieces = json.loads(js.read_text(encoding="utf-8")) if mp3.exists() and js.exists() else None
         if pieces is None:
-            mp3 = gtts_line(l["say"], cache, cps)
+            mp3 = None
         silent = mp3 is None
         if silent:
             d = len(l["say"]) / cps
             charT = [t + k / cps for k in range(len(l["say"]))]
         else:
             d = duration(mp3)
-            # gTTS gives no timings: spread the characters evenly over the line
             rel = char_times(l["say"], pieces) if pieces else [k * d / max(1, len(l["say"])) for k in range(len(l["say"]))]
             charT = [t + x for x in rel]
             parts.append((mp3, t))

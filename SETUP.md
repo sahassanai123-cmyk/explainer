@@ -77,7 +77,7 @@ the fonts Kanit, Anton and Oswald.
   variable `ELEVENLABS_API_KEY`. On the free plan only premade voices work through the API. The
   default voice (Roger, `CwhRBWXzGAHq8TQ4Fs17`) is a premade voice.
 - **No account:** set `"tts": {"provider": "edge", ...}` in `profile.json`. Every voice is then the
-  free Edge TTS voice `th-TH-PremwadeeNeural`.
+  free Edge TTS voice `th-TH-NiwatNeural`.
 
 ## 6. Claude Code for the Studio chat
 
