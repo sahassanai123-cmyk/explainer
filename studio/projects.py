@@ -75,6 +75,19 @@ def preview_provider_ok(old, script):
     return want == "gemini" and time.time() - old.get("gemini_failed_at", 0) < 3600
 
 
+def files_stamp(*paths):
+    return [p.stat().st_mtime_ns if p.is_file() else None for p in map(Path, paths)]
+
+
+def prepared(slug):
+    """The prepared preview, made again when its timeline or voice file changed on disk since
+    (a voice made outside the Studio: the page would play the new voice on the old timing)."""
+    prep = PREPARED.get(slug)
+    if not prep or prep.get("stamp") != files_stamp(prep["tl"], prep["voice_file"]):
+        refresh(slug)
+    return PREPARED[slug]
+
+
 def refresh(slug):
     """Bring the preview up to date: pick the voice (real if current, else the free preview
     voice), then build the template's data with URLs on this server."""
@@ -105,7 +118,7 @@ def refresh(slug):
         audio = real_with_songs(project, script) if source == "real" else "build/preview/voice.wav"
         stamp = int(time.time() * 1000)
         PREPARED[slug] = {
-            "tl": tl_path, "voice_file": project / audio,
+            "tl": tl_path, "voice_file": project / audio, "stamp": files_stamp(tl_path, project / audio),
             "js": "window.TIMELINE=" + json.dumps(data["timeline"], ensure_ascii=False)
                   + ";window.PROFILE=" + json.dumps(data["profile"], ensure_ascii=False) + ";",
             "info": {

@@ -40,7 +40,7 @@ from core import (
 from history import content_hash, redo, restore, snapshots, undo
 from jobs import busy, JOBS, QUEUES, start_process_job
 from projects import (
-    list_projects, make_cover, make_thumbs, PREPARED, project_state, real_voice_current, refresh,
+    list_projects, make_cover, make_thumbs, PREPARED, prepared, project_state, real_voice_current, refresh,
 )
 from editing import (
     add_media, candidates, replace_text, save_lines, scene_op, set_parts, set_tweaks, swap_media,
@@ -157,9 +157,7 @@ class Handler(BaseHTTPRequestHandler):
                 if what == "":
                     return self.send(200, project_state(slug))
                 if what == "timeline.js":
-                    if slug not in PREPARED:
-                        refresh(slug)
-                    return self.send(200, PREPARED[slug]["js"], "text/javascript; charset=utf-8")
+                    return self.send(200, prepared(slug)["js"], "text/javascript; charset=utf-8")
                 if what == "candidates":
                     return self.send(200, candidates(slug))
                 if what == "history":
@@ -385,9 +383,7 @@ class Handler(BaseHTTPRequestHandler):
                         if sizes:
                             cmd += ["--sizes", ",".join(sizes)]
                     elif what == "draft":
-                        if slug not in PREPARED:
-                            refresh(slug)
-                        prep = PREPARED[slug]
+                        prep = prepared(slug)
                         name = read_json(project / "script.json").get("name") or slug
                         size = view_size(slug, read_json(project / "script.json"))
                         # the sources the preview mixes (audio.made_sources), so the draft sounds as it does

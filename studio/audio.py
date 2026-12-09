@@ -19,11 +19,9 @@ MAX_AUDIO = 200 * 1024 * 1024
 def made_sources(slug):
     """The engine's own sources for the preview, as paths: the voice the preview plays, its sound
     effects, the song hooks and a viral clip's music bed (when the clip has them)."""
-    from projects import PREPARED, refresh
+    from projects import prepared
     project = project_dir(slug)
-    if slug not in PREPARED:
-        refresh(slug)
-    prep = PREPARED[slug]
+    prep = prepared(slug)
     script = read_json(project / "script.json")
     build = project / "build"
     real = prep["info"]["voice"] == "real"
