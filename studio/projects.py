@@ -183,6 +183,14 @@ def make_cover(slug, t=None):
         i = kinds.index("title") if "title" in kinds else 0
         a, b = lines[i]["start"], lines[i]["end"]
         t = a + (b - a) * (0.85 if "title" in kinds else 0.5)
+        # the name slams in on its cue: when the cue is late in the line, 85% can land before it
+        # (50 Cent: the name is the last word), so wait until the cue plus its landing animation
+        scene = (script["lines"][i].get("scene") or {}) if i < len(script.get("lines", [])) else {}
+        cue = scene.get("titleCue") or script["lines"][i].get("accentCue")
+        say, char_t = lines[i].get("say", ""), lines[i].get("charT") or []
+        k = say.find(cue) if cue else -1
+        if 0 <= k < len(char_t):
+            t = max(t, min(char_t[k] + 0.6, b - 0.08))
     total = lines[-1]["end"] if lines else 0
     t = round(min(max(float(t), 0), max(total - 0.05, 0)), 2)
     build = build_dir(project)
