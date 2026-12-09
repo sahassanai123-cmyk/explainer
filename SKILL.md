@@ -495,11 +495,15 @@ famous song is named. Use it when the user asks for this look or a Studio messag
 - At most 180 s (`check.py` counts the song breaks too); the length the user picked, else about 75 s.
 - `"theme": {"paper", "ink", "accent"}` in the artist's colours (2Pac: cream / black / bandana red).
 - **Song hooks.** A line that names a famous song ends on the song's name, and carries
-  `"song": {"media": "media/audio/<id>.m4a", "start": <s>, "hold": 4, "fade": 1, "gain": 0.6}`.
+  `"song": {"media": "media/audio/<id>.m4a", "start": <s>, "hold": 4, "fade": 1}`.
   The voice stops after the line, the hook plays at full level for `hold` seconds (3–5), then fades
   out over `fade` while the next line is already speaking (`tts.py` leaves the gap, `songs.py`
   builds `build/songs.wav`, `render.mjs` mixes it; the Studio preview plays it too). Use the scene
   type `song` there.
+- **Song level is automatic.** `songs.py` measures each hook (EBU R128 over its `hold` seconds) and
+  the voice, and sets every hook `profile.song_over_voice_db` (2 dB) above the narration, whatever
+  the source file's own level. Never set a `gain` (old scripts' `gain` is ignored); only when the
+  user says one hook is too loud or soft, nudge it with `"trim_db"` on that song.
 - **Which part of the song.** The few seconds anyone knows in one second, never a verse line:
   - the **chorus hook**, usually the line with the title ("Billie Jean is not my lover", "We are
     the champions, my friends", "No woman, no cry"), the first time it is sung;
@@ -511,7 +515,9 @@ famous song is named. Use it when the user asks for this look or a Studio messag
   `python engine/media.py song <project> <url> --title "<song>" --hook "<the hook lyric as you know it>"`.
   It prints `hooks`, best first: `hook` is the first time the song sings something like your
   `--hook` (whisper mishears sung words, so it matches loosely; later times are listed in its
-  `why`), then `title`, `chorus`, `repeat` (a loud section the music repeats) and `intro` (the
+  `why`), skipping times it is sung softer than the full chorus (a cappella or a quiet first chorus,
+  more than 3 dB under the loudest time: Whitney's "I will always love you" is the 3:09 band-in
+  chorus, not the 0:42 a cappella one), then `title`, `chorus`, `repeat` (a loud section the music repeats) and `intro` (the
   instrumental opening, for riff songs). Take the `hook` start for a chorus, the `intro`/`repeat`
   start for a riff. Read its `lyric`: when it is not the hook you meant, take the next time in
   `why` or the `title`/`chorus` candidate, never a verse line.

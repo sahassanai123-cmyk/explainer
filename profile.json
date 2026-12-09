@@ -32,6 +32,7 @@
   },
   "output_dir": "D:/Explainer",
   "loudness_lufs": -14,
+  "song_over_voice_db": 2,
   "say_thai_only": true,
   "say_rule": "บทพูด (say) เขียนเป็นภาษาไทยล้วน คำภาษาอังกฤษให้เขียนเป็นคำอ่านทับศัพท์ เพื่อให้เสียงพากย์ออกเสียงแบบคนไทย ส่วน caption และป้ายบนจอใช้ภาษาอังกฤษตามของจริงได้",
   "say_glossary": {

@@ -222,6 +222,29 @@ def lyric_at(t, lyrics):
     return ""
 
 
+def strength(t, rms, dur=4.0):
+    """How loud the song is over the dur seconds from t (mean of the 0.1 s frame levels)."""
+    a = int(max(0.0, t) * FPS)
+    seg = rms[a:a + int(dur * FPS)]
+    return float(seg.mean()) if seg.size else 0.0
+
+
+def first_full(times, rms, within_db=3.0):
+    """Index of the first of these sung times that is close to the loudest of them: a hook first
+    sung soft (Whitney's a cappella "I will always love you", a quiet first chorus) is not the
+    moment people know; the band-in chorus is. Returns (index, note for the why text)."""
+    levels = [strength(t[0], rms) for t in times]
+    top = max(levels) if levels else 0.0
+    if top <= 0:
+        return 0, ""
+    floor = top * 10 ** (-within_db / 20)
+    k = next(i for i, v in enumerate(levels) if v >= floor)
+    if k == 0:
+        return 0, ""
+    soft = ", ".join(f"{times[i][0]:.1f}" for i in range(k))
+    return k, f"; skipped {soft}: sung softer than the full chorus (more than {within_db:.0f} dB under the loudest time)"
+
+
 def find(path, lyrics=None, title=None, hook=None):
     y = load(path)
     chroma, rms = features(y)
@@ -246,10 +269,15 @@ def find(path, lyrics=None, title=None, hook=None):
             if len(near) > 1 and near[0][0] < 8 and near[0][0] <= loud0 + 1 and near[1][0] - near[0][0] > 20:
                 skipped = f"; skipped {near[0][0]:.1f}, heard before the band comes in (likely invented)"
                 near = near[1:]
-            s, text, v = near[0]
-            later = ", ".join(f"{t:.1f}" for t, _, _ in near[1:6])
-            add("hook", s - 0.2, s + 5, text, f"first of {len(near)} times the song sings something like "
-                f"\"{hook}\" (likeness {v}; whisper mishears sung words)" + (f"; again at {later}" if later else "") + skipped)
+            # the lines most like the hook (not a looser neighbour line), then the first loud one
+            top = max(v for _, _, v in near)
+            near = [x for x in near if x[2] >= top - 0.05]
+            k, quiet = first_full(near, rms)
+            s, text, v = near[k]
+            later = ", ".join(f"{t:.1f}" for t, _, _ in near[k + 1:k + 6])
+            add("hook", s - 0.2, s + 5, text, f"time {k + 1} of {len(near)} the song sings something like "
+                f"\"{hook}\" (likeness {v}; whisper mishears sung words), the first one at full strength"
+                + (f"; again at {later}" if later else "") + skipped + quiet)
     if title:
         hits = title_lines(lyrics, title)
         if hits:
@@ -257,6 +285,8 @@ def find(path, lyrics=None, title=None, hook=None):
             # sung once is a verse line and goes after the chorus
             best = max(hits, key=lambda h: (times(h[2]), -h[0]))
             n = times(best[2])
+            same = [h for h in hits if norm(h[2]) == norm(best[2])]
+            best = same[first_full(same, rms)[0]] if same else best
             if n > 1:
                 add("title", best[0] - 0.2, best[0] + 5, best[2], f"sings the title; this line comes {n} times (the chorus)")
     for n, i, text in rep[:2]:
