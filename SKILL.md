@@ -11,7 +11,7 @@ unless the topic is unclear, but always stop once for the user to review the scr
 
 Everything lives in this skill folder:
 
-- `writing.md`: how every script is written (the storyteller: hook, storytelling, pictures, natural Thai, accuracy). Read it before writing or rewriting spoken lines.
+- `writing.md`: how every script is written (the documentary storytelling editor: structure, language, depth, emotion, pictures, pacing, opening and ending, accuracy). Read it before writing or rewriting spoken lines.
 - `profile.json`: the saved defaults ("memory"): length, font, colours, voice, tone, ending,
   output folder. Read it first, every time.
 - `engine/`: the renderer. `make.py` is the only command you normally run.
