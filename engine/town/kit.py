@@ -21,6 +21,9 @@ import sys
 import bpy
 from mathutils import Euler, Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import chars  # noqa: E402  (the character vocabulary and builder)
+
 args = sys.argv[sys.argv.index("--") + 1:]
 JOB = json.loads(open(args[0], encoding="utf-8").read())
 SHOT = JOB["shot"]
@@ -158,104 +161,12 @@ def ease(t):
 
 # ---------------------------------------------------------------- characters
 
-DEFAULT_LOOK = {"skin": "#f2c84b", "shirt": "#2f6fd6", "pants": "#2c3e66", "shoes": "#222222",
-                "hair": "#3a2716", "hair_style": "short", "face": "smile", "hat": None}
-
-
-def face(head, kind, eyes_color="#111111", glow=None):
-    """Eyes and mouth as thin dark blocks on the front (-Y) of the head."""
-    m = {"emit": (glow, 3.5)} if glow else {}
-    col = glow or eyes_color
-    y = -0.61
-    if kind in ("scared", "shock"):
-        for sx in (-0.24, 0.24):
-            box("eye", (0.2, 0.04, 0.26), (sx, y, 0.08), col, bevel=0.05, parent=head, rough=0.3, **m)
-        box("mouth", (0.22, 0.04, 0.2), (0, y, -0.26), "#111111", bevel=0.06, parent=head)
-    elif kind == "angry":
-        for sx, r in ((-0.24, -0.35), (0.24, 0.35)):
-            box("eye", (0.2, 0.04, 0.12), (sx, y, 0.06), col, bevel=0.03, parent=head, **m)
-            b = box("brow", (0.28, 0.04, 0.06), (sx, y, 0.22), "#111111", bevel=0.02, parent=head)
-            b.rotation_euler = (0, r, 0)
-        box("mouth", (0.36, 0.04, 0.06), (0, y, -0.24), "#111111", bevel=0.02, parent=head)
-    elif kind == "blank":
-        for sx in (-0.24, 0.24):
-            box("eye", (0.14, 0.04, 0.14), (sx, y, 0.08), col, bevel=0.06, parent=head, **m)
-    else:  # smile / neutral / sad
-        for sx in (-0.24, 0.24):
-            box("eye", (0.13, 0.04, 0.22), (sx, y, 0.1), col, bevel=0.06, parent=head, **m)
-        if kind == "smile":
-            for i, (mx, mz, r) in enumerate(((-0.17, -0.2, 0.5), (0, -0.27, 0), (0.17, -0.2, -0.5))):
-                b = box("mouth", (0.16 if i != 1 else 0.2, 0.04, 0.06), (mx, y, mz), "#111111", bevel=0.02, parent=head)
-                b.rotation_euler = (0, r, 0)
-        elif kind == "sad":
-            for i, (mx, mz, r) in enumerate(((-0.17, -0.27, -0.5), (0, -0.21, 0), (0.17, -0.27, 0.5))):
-                b = box("mouth", (0.16 if i != 1 else 0.2, 0.04, 0.06), (mx, y, mz), "#111111", bevel=0.02, parent=head)
-                b.rotation_euler = (0, r, 0)
-        else:
-            box("mouth", (0.3, 0.04, 0.06), (0, y, -0.24), "#111111", bevel=0.02, parent=head)
-
-
-def hair(head, look):
-    st, c = look.get("hair_style") or "short", look.get("hair") or "#3a2716"
-    if st == "none":
-        return
-    box("hair", (1.3, 1.3, 0.34), (0, 0.04, 0.55), c, bevel=0.12, parent=head)
-    if st in ("short", "spiky"):
-        box("hair_back", (1.3, 0.3, 0.9), (0, 0.56, 0.2), c, bevel=0.1, parent=head)
-        if st == "spiky":
-            for i in range(-2, 3):
-                s = box("spike", (0.26, 0.5, 0.36), (i * 0.24, -0.2 + abs(i) * 0.1, 0.78), c, bevel=0.06, parent=head)
-                s.rotation_euler = (0.5, i * 0.2, 0)
-    elif st == "long":
-        box("hair_back", (1.34, 0.34, 1.7), (0, 0.56, -0.2), c, bevel=0.12, parent=head)
-        for sx in (-0.62, 0.62):
-            box("hair_side", (0.16, 0.9, 1.2), (sx, 0.18, -0.06), c, bevel=0.06, parent=head)
-    elif st == "bun":
-        box("hair_back", (1.3, 0.3, 0.9), (0, 0.56, 0.2), c, bevel=0.1, parent=head)
-        box("bun", (0.6, 0.6, 0.6), (0, 0.5, 0.95), c, bevel=0.2, parent=head)
-    if look.get("hat") == "cap":
-        hc = look.get("hat_color", "#d23a3a")
-        box("cap", (1.36, 1.36, 0.36), (0, 0.04, 0.68), hc, bevel=0.12, parent=head)
-        box("brim", (1.2, 0.7, 0.1), (0, -0.85, 0.56), hc, bevel=0.04, parent=head)
-
-
 class Rig:
     """A blocky character: root at its feet, every joint an empty that the poses rotate."""
 
     def __init__(self, cid, look, shadow_of=None, glow_eyes=None):
-        L = {**DEFAULT_LOOK, **(look or {})}
-        self.id, self.look = cid, L
-        dark = shadow_of is not None
-        k = dict(alpha=0.93, rough=1.0) if dark else {}
-        skin = "#050505" if dark else L["skin"]
-        shirt = "#050505" if dark else L["shirt"]
-        pants = "#050505" if dark else L["pants"]
-        shoes = "#050505" if dark else L["shoes"]
-        self.root = empty(f"{cid}_root")
-        self.hip = empty(f"{cid}_hip", (0, 0, 2.1), self.root)
-        self.torso = box(f"{cid}_torso", (2, 1, 2.1), (0, 0, 0), shirt, parent=self.hip, origin=(0, 0, -1.05), **k)
-        self.neck = empty(f"{cid}_neck", (0, 0, 2.1), self.hip)
-        self.head = box(f"{cid}_head", (1.25, 1.2, 1.2), (0, 0, 0.68), skin, bevel=0.26, parent=self.neck, **k)
-        if not dark:
-            face(self.head, L["face"], glow=L.get("glow"))
-            hair(self.head, L)
-            if L.get("logo"):
-                box("logo", (0.8, 0.04, 0.8), (0, -0.52, 1.1), L["logo"], bevel=0.05, parent=self.torso)
-        elif glow_eyes:
-            face(self.head, "blank", glow=glow_eyes)
-        self.sh, self.el, self.hp, self.kn = {}, {}, {}, {}
-        for side, sx in (("L", -1.5), ("R", 1.5)):
-            s = empty(f"{cid}_sh{side}", (sx, 0, 1.85), self.hip)
-            box(f"{cid}_uarm{side}", (0.96, 0.96, 1.0), (0, 0, 0), shirt, parent=s, origin=(0, 0, 0.42), **k)
-            e = empty(f"{cid}_el{side}", (0, 0, -0.95), s)
-            box(f"{cid}_larm{side}", (0.92, 0.92, 0.75), (0, 0, 0), shirt, parent=e, origin=(0, 0, 0.35), **k)
-            box(f"{cid}_hand{side}", (0.9, 0.9, 0.42), (0, 0, -0.85), skin, bevel=0.14, parent=e, **k)
-            h = empty(f"{cid}_hp{side}", (sx / 3, 0, 0.02), self.hip)
-            box(f"{cid}_uleg{side}", (0.98, 0.98, 1.1), (0, 0, 0), pants, parent=h, origin=(0, 0, 0.53), **k)
-            kn = empty(f"{cid}_kn{side}", (0, 0, -1.08), h)
-            box(f"{cid}_lleg{side}", (0.96, 0.96, 0.78), (0, 0, 0), pants, parent=kn, origin=(0, 0, 0.37), **k)
-            box(f"{cid}_foot{side}", (0.98, 1.1, 0.26), (0, -0.06, -0.86), shoes, bevel=0.08, parent=kn, **k)
-            self.sh[side], self.el[side], self.hp[side], self.kn[side] = s, e, h, kn
+        self.id, self.look = cid, chars.normalize(look)
+        chars.build(self, cid, look, box, empty, dark=shadow_of is not None, glow_eyes=glow_eyes)
         self.joints = [self.root, self.hip, self.neck, *self.sh.values(), *self.el.values(), *self.hp.values(), *self.kn.values()]
         self.meshes = [o for o in bpy.data.objects if o.type == "MESH" and self._under(o)]
 
@@ -283,7 +194,7 @@ class Rig:
     def reset(self):
         for j in self.joints[1:]:
             j.rotation_euler = (0, 0, 0)
-        self.hip.location = (0, 0, 2.1)
+        self.hip.location = (0, 0, self.hz)
 
 
 # ---------------------------------------------------------------- poses
@@ -296,7 +207,7 @@ def pose(rig, act, t, life):
     rig.reset()
     sh, el, hp, kn = rig.sh, rig.el, rig.hp, rig.kn
     breathe = math.sin(t * 2.2) * 0.04
-    rig.hip.location.z = 2.1 + breathe
+    rig.hip.location.z = rig.hz + breathe
     sh["L"].rotation_euler.y = R(4)
     sh["R"].rotation_euler.y = R(-4)
     if act in ("walk", "run", "sneak"):
@@ -311,7 +222,7 @@ def pose(rig, act, t, life):
         el["L"].rotation_euler.x = R(-20 - (25 if act == "run" else 0))
         el["R"].rotation_euler.x = R(-20 - (25 if act == "run" else 0))
         rig.hip.rotation_euler.x = R(-lean)
-        rig.hip.location.z = 2.1 - (0.25 if act == "sneak" else 0) + abs(math.cos(t * hz * 2 * math.pi)) * (0.22 if act == "run" else 0.1)
+        rig.hip.location.z = rig.hz - (0.25 if act == "sneak" else 0) + abs(math.cos(t * hz * 2 * math.pi)) * (0.22 if act == "run" else 0.1)
     elif act == "idle":
         sh["L"].rotation_euler.x = R(math.sin(t * 1.3) * 4)
         sh["R"].rotation_euler.x = R(-math.sin(t * 1.3) * 4)
@@ -333,7 +244,7 @@ def pose(rig, act, t, life):
         sh["R"].rotation_euler.x = R(-130 * k); el["R"].rotation_euler.x = R(-70 * k)
         sh["L"].rotation_euler.y = R(30 * k); sh["R"].rotation_euler.y = R(-30 * k)
         rig.hip.rotation_euler.x = R(8 * k)
-        rig.hip.location.z = 2.1 - 0.3 * k + math.sin(t * 40) * 0.03
+        rig.hip.location.z = rig.hz - 0.3 * k + math.sin(t * 40) * 0.03
         hp["L"].rotation_euler.x = R(15 * k); kn["L"].rotation_euler.x = R(-30 * k)
         hp["R"].rotation_euler.x = R(15 * k); kn["R"].rotation_euler.x = R(-30 * k)
     elif act == "look_down":
@@ -350,16 +261,16 @@ def pose(rig, act, t, life):
     elif act == "jump":
         ph = (t * 1.3) % 1.0
         h = max(0.0, math.sin(ph * math.pi)) * 3.0
-        rig.hip.location.z = 2.1 + h
+        rig.hip.location.z = rig.hz + h
         sh["L"].rotation_euler.y = R(60 * (h / 3)); sh["R"].rotation_euler.y = R(-60 * (h / 3))
         kn["L"].rotation_euler.x = R(-40 * (h / 3)); kn["R"].rotation_euler.x = R(-40 * (h / 3))
     elif act == "fall":
         k = ease(t * 1.8)
         rig.hip.rotation_euler.x = R(85 * k)
-        rig.hip.location.z = 2.1 - 1.55 * k
+        rig.hip.location.z = rig.hz - rig.hz * 0.74 * k
         sh["L"].rotation_euler.y = R(70 * k); sh["R"].rotation_euler.y = R(-70 * k)
     elif act == "sit":
-        rig.hip.location.z = 1.15
+        rig.hip.location.z = rig.hz * 0.55
         hp["L"].rotation_euler.x = R(85); hp["R"].rotation_euler.x = R(85)
         kn["L"].rotation_euler.x = R(-85); kn["R"].rotation_euler.x = R(-85)
     elif act == "reach":  # arms forward, slow: a zombie-like grab
@@ -369,7 +280,7 @@ def pose(rig, act, t, life):
     elif act == "cheer":
         for s, sg in (("L", 1), ("R", -1)):
             sh[s].rotation_euler.y = R(sg * (150 + math.sin(t * 10) * 12))
-        rig.hip.location.z = 2.1 + abs(math.sin(t * 5)) * 0.6
+        rig.hip.location.z = rig.hz + abs(math.sin(t * 5)) * 0.6
     elif act == "freeze":
         pass
 
@@ -586,9 +497,54 @@ def sun_azimuth():
     return cam_az + off + 90
 
 
+def turnaround():
+    """Character sheet pictures: one actor on a plain studio floor, seen from every side and up close.
+    JOB["turnaround"] = {"id": ..., "out": "<prefix>"} writes <prefix>-front.png, -three.png, -side.png,
+    -back.png and -face.png."""
+    ta = JOB["turnaround"]
+    sc = bpy.context.scene
+    sc.render.resolution_x, sc.render.resolution_y = 720, 960
+    w = bpy.data.worlds.new("studio")
+    sc.world = w
+    w.use_nodes = True
+    bg = next(n for n in w.node_tree.nodes if n.type == "BACKGROUND")
+    bg.inputs["Color"].default_value = hex_rgb("#eef0f4")
+    bg.inputs["Strength"].default_value = 1.0
+    box("floor", (60, 60, 1), (0, 0, -0.5), "#dfe3ea", bevel=0, studs=True, rough=0.7)
+    sun("day", 200, 50)
+    look = chars.normalize(JOB["cast"].get(ta["id"], {}))
+    r = Rig(ta["id"], look)
+    r.reset()
+    pose(r, "idle", 0.0, 0.0)
+    r.root.rotation_euler = (0, 0, 0)
+    top = r.hz + chars.BUILDS.get(look["build"], chars.BUILDS["normal"])[2] + 1.6
+    bpy.ops.object.camera_add()
+    cam = bpy.context.active_object
+    sc.camera = cam
+    bpy.ops.object.light_add(type="AREA", location=(0, 1.5, 0))
+    fill = bpy.context.active_object
+    fill.parent = cam
+    fill.data.size, fill.data.energy = 8, 120
+    tgt = empty("t")
+    tr = cam.constraints.new("TRACK_TO")
+    tr.target, tr.track_axis, tr.up_axis = tgt, "TRACK_NEGATIVE_Z", "UP_Y"
+    views = [("front", 0, 6, top * 1.45, top / 2, 40), ("three", 35, 8, top * 1.45, top / 2, 40),
+             ("side", 90, 6, top * 1.45, top / 2, 40), ("back", 180, 6, top * 1.45, top / 2, 40),
+             ("face", 0, 2, 5.5, top - 1.0, 50)]
+    for name, az, el, dist, h, lens in views:
+        a, e = math.radians(az - 90), math.radians(el)
+        tgt.location = (0, 0, h)
+        cam.location = Vector((math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e))) * dist + Vector((0, 0, h))
+        cam.data.lens = lens
+        sc.render.filepath = f"{ta['out']}-{name}.png"
+        bpy.ops.render.render(write_still=True)
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     setup_render()
+    if JOB.get("turnaround"):
+        return turnaround()
     tod = SHOT.get("time", "day")
     world(tod)
     global SUN_DIR, SUN_EL
@@ -599,8 +555,11 @@ def main():
     rigs = {}
     shadows = {}
     for c in SHOT.get("cast", []):
-        look = JOB["cast"].get(c["id"], {})
-        look = {**look, **c.get("look", {})}
+        look = chars.normalize(JOB["cast"].get(c["id"], {}))
+        over = dict(c.get("look", {}))
+        if isinstance(over.get("face"), str):  # older scripts: "face" was the expression
+            over["expr"] = over.pop("face")
+        look.update({k: v for k, v in over.items() if k in chars.SHOT_LOOK_KEYS})
         r = Rig(c["id"], look)
         rigs[c["id"]] = (r, c)
         sp = c.get("shadow")

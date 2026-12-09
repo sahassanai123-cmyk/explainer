@@ -1,5 +1,7 @@
 """Render the 3D shots of a "town" story (script.json "style": "town") with Blender.
 
+    python town.py <project> --sheet      the character sheet: every actor from 4 sides + face -> characters.png
+    python town.py <project> --approve    lock the actors after the user approved the sheet
     python town.py <project> --stills     one still per line (review stop: no voice needed) + build/town/stills.png
     python town.py <project>              render every changed line to media/shot-NN.mp4
     options: --lines 2,5   only these lines (1-based)
@@ -26,7 +28,14 @@ from pathlib import Path
 
 from common import ENGINE, build_dir, load_profile, load_script
 
+sys.path.insert(0, str(ENGINE / "town"))
+import chars  # noqa: E402
+
 KIT = ENGINE / "town" / "kit.py"
+LOCK = "characters.lock.json"      # in the project: the approved actors
+REGISTRY = "characters.json"       # in <output_dir>/town/: every approved character, every episode
+SOURCE = "Original blocky model built from primitives by engine/town/kit.py (no third-party assets)"
+SHEET_FIELDS = ("name", "role", "personality", "identity")
 # what the HTML layer draws on top: changing these never re-renders the 3D shot
 OVERLAY_KEYS = {"hl", "punch", "freeze", "sfx", "like", "mark", "tweaks", "title", "type"}
 
@@ -122,6 +131,143 @@ def sheet(paths, out):
     subprocess.check_call(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", filt, str(out)])
 
 
+# ---------------------------------------------------------------- characters: sheet, approval, lock
+
+def actor_hash(look):
+    return hashlib.md5(json.dumps(chars.normalize(look), sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
+
+
+def registry_file():
+    return Path(load_profile()["output_dir"]) / "town" / REGISTRY
+
+
+def load_registry():
+    f = registry_file()
+    return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {"characters": []}
+
+
+def protagonists(script):
+    actors = script.get("actors") or {}
+    return [a for a, L in actors.items() if L.get("protagonist")]
+
+
+def cast_review(project, script):
+    """(errors, warnings) about the actors: sheet fields, vocabulary, uniqueness, the protagonist
+    against earlier episodes, and the approval lock."""
+    errors, warnings = [], []
+    actors = script.get("actors") or {}
+    for a, L in actors.items():
+        for f in SHEET_FIELDS:
+            if not L.get(f):
+                errors.append(f"actor {a}: the character sheet needs \"{f}\"")
+        errors += [f"actor {a}: {p}" for p in chars.problems(L)]
+    ids = list(actors)
+    for i, a in enumerate(ids):
+        for b in ids[i + 1:]:
+            d = chars.shape_difference(actors[a], actors[b])
+            if d < 3:
+                errors.append(f"actors {a} and {b} differ in only {d} shape features (build, hair, eyes, brows, "
+                              f"face extras, top, bottom, accessories): change at least 3, not just colours")
+            na, nb = chars.normalize(actors[a]), chars.normalize(actors[b])
+            if na["top"]["color"].lower() == nb["top"]["color"].lower():
+                errors.append(f"actors {a} and {b} wear the same top colour {na['top']['color']}")
+    pro = protagonists(script)
+    if len(pro) != 1:
+        errors.append(f"mark exactly one actor \"protagonist\": true (found {len(pro)})")
+    slug = Path(project).name
+    for old in load_registry()["characters"]:
+        if old.get("episode") == slug:
+            continue
+        for a in pro:
+            if old.get("protagonist") and chars.shape_difference(actors[a], old["look"]) < 3:
+                errors.append(f"protagonist {a} looks like {old.get('name')} from {old.get('episode')}: "
+                              f"design this story's own protagonist")
+        for a, L in actors.items():
+            if chars.shape_difference(L, old["look"]) == 0:
+                warnings.append(f"actor {a} has the same shape as {old.get('name')} ({old.get('episode')}): recolour is not a new character")
+    lock = lock_state(project, script)
+    if lock == "none":
+        warnings.append("characters not approved yet: town.py --sheet, show characters.png, then --approve")
+    elif lock == "changed":
+        errors.append("actors changed after the character sheet was approved: run town.py --sheet and get approval again")
+    return errors, warnings
+
+
+def lock_state(project, script):
+    f = Path(project) / LOCK
+    if not f.is_file():
+        return "none"
+    lock = json.loads(f.read_text(encoding="utf-8"))
+    now = {a: actor_hash(L) for a, L in (script.get("actors") or {}).items()}
+    return "ok" if lock.get("actors") == now else "changed"
+
+
+def render_sheet(project, script, workers):
+    town = build_dir(project) / "town" / "chars"
+    town.mkdir(parents=True, exist_ok=True)
+    actors = script.get("actors") or {}
+    jobs = []
+    for a, L in actors.items():
+        jf = town / f"job-{a}.json"
+        jf.write_text(json.dumps({"fps": 30, "seconds": 1, "samples": 24, "cast": {a: L}, "shot": {},
+                                  "turnaround": {"id": a, "out": str(town / a).replace("\\", "/")}},
+                                 ensure_ascii=False), encoding="utf-8")
+        jobs.append(jf)
+    with cf.ThreadPoolExecutor(workers) as ex:
+        list(ex.map(run_blender, jobs))
+    errors, warnings = cast_review(project, script)
+    errors = [e for e in errors if "approved" not in e]
+    notes = [{"level": "error", "text": e} for e in errors] + [{"level": "warn", "text": w} for w in warnings
+                                                             if "not approved" not in w]
+    if not errors:
+        notes.append({"level": "ok", "text": "ทุกตัวหน้าตาต่างกัน (รูปทรงต่างกันอย่างน้อย 3 อย่าง) และตัวเอกไม่ซ้ำตอนก่อนๆ"})
+    data = {"name": script.get("name"), "title": (script.get("title") or "").replace("[", "").replace("]", ""),
+            "status": {"ok": "อนุมัติแล้ว ล็อกหน้าตา", "changed": "แก้หลังอนุมัติ: ต้องอนุมัติใหม่",
+                       "none": "รออนุมัติ"}[lock_state(project, script)],
+            "notes": notes, "actors": []}
+    for a, L in actors.items():
+        data["actors"].append({"id": a, "name": L.get("name", a), "role": L.get("role", ""),
+                               "personality": L.get("personality", ""), "identity": L.get("identity", ""),
+                               "special": L.get("special", ""), "protagonist": bool(L.get("protagonist")),
+                               "source": SOURCE, "fields": chars.describe(L),
+                               "images": {v: str(town / f"{a}-{v}.png") for v in ("front", "three", "side", "back", "face")}})
+    (build_dir(project) / "town" / "sheet.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    subprocess.check_call(["node", str(ENGINE / "town" / "sheet.mjs"), str(project)], cwd=ENGINE)
+    md = [f"# Character Sheet: {data['title'] or data['name']}", "", f"สถานะ: {data['status']}", ""]
+    for x in data["actors"]:
+        md += [f"## {x['name']} ({x['id']}){' · ตัวเอก' if x['protagonist'] else ''}", "",
+               f"- บทบาท: {x['role']}", f"- บุคลิก: {x['personality']}", f"- ภาพจำ: {x['identity']}"]
+        md += [f"- จุดพิเศษ: {x['special']}"] if x["special"] else []
+        md += [f"- {k}: {v}" for k, v in x["fields"]] + [f"- Model / source: {SOURCE}",
+               "- ภาพอ้างอิง: " + ", ".join(f"build/town/chars/{x['id']}-{v}.png" for v in x["images"]), ""]
+    md += [f"- {n['level'].upper()}: {n['text']}" for n in notes]
+    (Path(project) / "characters.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    print(f"characters: {Path(project) / 'characters.png'} + characters.md")
+    for e in errors:
+        print("ERROR", e)
+    return not errors
+
+
+def approve(project, script):
+    errors, _ = cast_review(project, script)
+    errors = [e for e in errors if "approved" not in e]
+    if errors:
+        for e in errors:
+            print("ERROR", e)
+        sys.exit("fix the actors before approving")
+    actors = script.get("actors") or {}
+    (Path(project) / LOCK).write_text(json.dumps({"actors": {a: actor_hash(L) for a, L in actors.items()}}, indent=1),
+                                      encoding="utf-8")
+    reg = load_registry()
+    slug = Path(project).name
+    reg["characters"] = [c for c in reg["characters"] if c.get("episode") != slug] + [
+        {"episode": slug, "id": a, "name": L.get("name", a), "role": L.get("role", ""),
+         "protagonist": bool(L.get("protagonist")), "look": chars.normalize(L)} for a, L in actors.items()]
+    registry_file().parent.mkdir(parents=True, exist_ok=True)
+    registry_file().write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"approved and locked {len(actors)} characters; registry: {registry_file()}")
+
+
 def main():
     project = Path(sys.argv[1]).resolve()
     argv = sys.argv[2:]
@@ -129,12 +275,21 @@ def main():
     script = load_script(project)
     if script.get("style") != "town":
         sys.exit("not a town story (script.json \"style\": \"town\")")
+    workers = int(opt("--jobs", 2))
+    if "--sheet" in argv:
+        sys.exit(0 if render_sheet(project, script, max(workers, 3)) else 1)
+    if "--approve" in argv:
+        return approve(project, script)
+    # production order: storyboard and shots only after the characters are approved and locked
+    state = lock_state(project, script)
+    if state != "ok":
+        sys.exit({"none": "characters not approved yet: run --sheet, show characters.png to the user, then --approve",
+                  "changed": "actors changed after approval: run --sheet and get the user's approval again"}[state])
     tl = timeline_for(project, opt("--timeline"))
     still = "--stills" in argv
     only = {int(x) for x in opt("--lines", "").split(",") if x.strip()}
     todo = [i for i in range(len(script["lines"])) if not only or i + 1 in only]
     jobs = [job_for(project, script, i, script["lines"][i], tl["lines"][i], "--half" in argv, still) for i in todo]
-    workers = int(opt("--jobs", 2))
     failed = False
     with cf.ThreadPoolExecutor(workers) as ex:
         if still:

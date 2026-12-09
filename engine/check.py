@@ -524,7 +524,12 @@ def check_town(project, profile, script):
     cps = profile["tts"].get("chars_per_sec", 13)
     actors = script.get("actors") or {}
     if not actors:
-        errors.append("town: script needs \"actors\" (id -> look: skin, shirt, pants, hair, hair_style, face)")
+        errors.append("town: script needs \"actors\" (id -> look; see SKILL.md Town stories)")
+    else:
+        import town  # the character sheet rules: fields, uniqueness, protagonist, approval lock
+        e, w = town.cast_review(project, script)
+        errors += e
+        warnings += w
     if script.get("music", "none") not in VIRAL_MUSIC:
         errors.append(f"music {script.get('music')!r}: use one of {', '.join(VIRAL_MUSIC)}")
     prev = None
@@ -548,6 +553,10 @@ def check_town(project, profile, script):
         for c in cast:
             if c.get("id") not in actors:
                 errors.append(f"{where}: cast {c.get('id')!r} is not in actors")
+            extra = set(c.get("look") or {}) - {"expr", "glow", "face"}
+            if extra:
+                errors.append(f"{where}: {c.get('id')} look may only change expr or glow in a shot (the design is "
+                              f"locked by the character sheet), not {', '.join(sorted(extra))}")
             for k in ("act", "then"):
                 if c.get(k) and c[k] not in TOWN_ACTS:
                     errors.append(f"{where}: {c.get('id')} {k} {c[k]!r}; use one of {', '.join(TOWN_ACTS)}")

@@ -691,24 +691,55 @@ person it does not fit, what everyone thinks, the turn, and the **twist** that r
 before it. Last line: a question to the viewer + follow. Write as the storyteller in `writing.md`.
 Original stories only: never retell another creator's episode.
 
+**Characters first: sheet, approval, lock (never skip).** The production order is: read the story →
+list every character → design each one (protagonist designed for *this* story: its setting, genre,
+personality, job and role, never a generic hero) → `town.py <project> --sheet` → check → **stop for
+the user's approval** → `town.py <project> --approve` (locks the designs) → only then the storyboard
+stills and shots (`town.py` refuses to render them before the lock, and again whenever an actor's
+look changes after it).
+- Each actor in `actors` needs `name`, `role`, `personality`, `identity` (what viewers remember), and
+  optionally `special`; exactly one has `"protagonist": true`.
+- Every character must look different in shape, not only colour: `check.py` errors when two actors
+  differ in fewer than 3 shape features (build, hair style, eyes, brows, face extras, top kind or
+  pattern, bottom, accessories) or wear the same top colour, and when the protagonist resembles one
+  from an earlier episode (`<output_dir>/town/characters.json`, the registry `--approve` keeps).
+- `--sheet` renders every actor from the front, three-quarter, side, back and a face close-up and lays
+  them out with every field in `characters.png` (all characters together) and `characters.md`.
+  **Read `characters.png`** before showing it: no two alike, the protagonist fits the story.
+- **Assets.** Characters are built by `engine/town/kit.py` from primitives: original, no licence to
+  check. Do not import models from the Roblox Creator Store or Marketplace: they are licensed for use
+  inside Roblox, not for rendering in outside videos. A model from another library is allowed only
+  when its licence (e.g. CC0, CC-BY with credit) is verified on its own page and recorded with its
+  real URL; never invent an asset ID or URL.
+- After approval a shot may change only an actor's expression (`"look": {"expr": "scared"}`) or
+  glowing eyes (`glow`); hair, face, clothes, accessories and build stay as approved (`check.py`).
+- Look vocabulary (`engine/town/chars.py` docstring): `build` (normal slim broad kid tall chubby),
+  `hair` {style: short spiky messy side_part fringe long ponytail pigtails bun bob afro curly mohawk
+  buzz bald, color}, `face` {eyes: oval dot wide sleepy lashes tired; brows: none thin thick angled;
+  extras: freckles blush mustache beard glasses round_glasses eye_bags bandaid scar}, `expr`, `top`
+  {kind: tshirt hoodie jacket sweater shirt_tie dress tank, color, color2, pattern: stripes},
+  `bottom` {kind: pants shorts skirt, color}, `shoes`, `accessories` [{kind: cap beanie headphones
+  backpack scarf bow glasses hood_up badge, color}].
+
 **script.json**
 
 ```json
 { "name": "shadow-town", "style": "town", "title": "ในเมืองนี้ [เงา]ฆ่าเจ้าของได้",
-  "actors": { "ton": { "skin": "#f2c84b", "shirt": "#e8553a", "pants": "#2c3e66", "hair": "#2b1d14",
-                       "hair_style": "spiky", "face": "smile" } },
+  "actors": { "ton": { "name": "ต้น", "role": "ตัวเอก", "protagonist": true, "personality": "เงียบ ขี้สงสัย",
+      "identity": "ฮู้ดกรมขอบแดง รองเท้าแดง ใต้ตาคล้ำ", "skin": "#f0d9b5", "build": "kid",
+      "hair": { "style": "messy", "color": "#141414" }, "face": { "eyes": "tired", "brows": "thin", "extras": ["eye_bags"] },
+      "expr": "neutral", "top": { "kind": "hoodie", "color": "#2b2f45", "color2": "#c0392b" },
+      "bottom": { "kind": "pants", "color": "#3a3d46" }, "shoes": "#d63a2f", "accessories": [] } },
   "lines": [
     { "say": "ในเมืองนี้ เงาของทุกคน ฆ่าเจ้าของได้",
       "scene": { "set": "street", "time": "dusk", "sun": "front",
-        "cast": [ { "id": "ton", "at": [3, 0], "act": "look_down", "face": 200, "look": { "face": "scared" },
+        "cast": [ { "id": "ton", "at": [3, 0], "act": "look_down", "face": 200, "look": { "expr": "scared" },
                     "shadow": { "rise": [[0, 0], [1.2, 0], [2.6, 1]], "eyes": "#ff2a2a", "figure_act": "reach" } } ],
         "cam": { "move": "low", "target": "ton", "dist": 13 }, "hl": ["ฆ่า"] } } ] }
 ```
 
-- `title`: kept at the top of every frame; `[words]` turn red. `actors`: id → look: `skin`, `shirt`,
-  `pants`, `shoes`, `hair`, `hair_style` (`short` `spiky` `long` `bun` `none`), `face` (`smile`
-  `neutral` `sad` `scared` `angry` `blank`), `hat: "cap"` + `hat_color`, `glow` (glowing eyes colour).
-  Give every actor a different shirt colour and hairstyle so viewers tell them apart.
+- `title`: kept at the top of every frame; `[words]` turn red. `actors`: id → the approved character
+  (above).
 - `scene.set`: `street` (road along Y, x −6..6; sidewalks x ±6..10; houses beyond ±12), `plaza` (open
   light square around 0,0, fountain at 0,24), `room` (inside: bed, desk, window), `void` (empty dark
   floor for a memory or a close-up). `time`: `day` `dusk` `night`.
@@ -716,7 +747,7 @@ Original stories only: never retell another creator's episode.
 - `cast`: `id`, `at: [x, y]`, `to: [x, y]` (walks/runs there; `speed`, `delay` seconds, `then` the act
   once arrived), `act` (`idle` `walk` `run` `sneak` `talk` `wave` `point` `scared` `look_down`
   `look_back` `shrug` `jump` `fall` `sit` `reach` `cheer` `freeze`), `face` (degrees, when not walking),
-  `look` (overrides the actor's look for this shot, e.g. `{"face": "scared"}`), `sink: [[s, depth]…]`
+  `look` (this shot's expression or glowing eyes only: `{"expr": "scared"}`), `sink: [[s, depth]…]`
   (sinks into the ground), `shadow`: the character's own shadow acting on its own: `act`, `stay: true`
   (stays where the character started), `at`, `rise` (0 on the ground … 1 standing up as a dark
   figure; a number or `[[s, value]…]`), `eyes` (glowing eye colour), `figure_act`.
@@ -732,6 +763,8 @@ Original stories only: never retell another creator's episode.
   `freeze`, `sfx`, as in viral clips. No music unless the user asks ("music": a mood, as in viral).
 
 **Make it.**
+0. Characters: `--sheet`, Read `characters.png`, send it with `characters.md`, wait for the user's OK,
+   then `--approve`. Changing an approved character means a new sheet and a new OK.
 1. Write script.json, `check.py`, then `python engine/town.py <project> --stills` (about 1 min:
    one still per line at 60% of the shot) and **Read `build/town/stills.png`**: every subject in
    frame and readable, the shadow or action the line is about visible, nothing blocking the lens.
