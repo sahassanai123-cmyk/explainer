@@ -14,6 +14,7 @@ Units: one stud = 1. A character stands 5.2 tall.
 """
 import json
 import math
+import os
 import random
 import sys
 
@@ -27,6 +28,8 @@ FPS = JOB.get("fps", 30)
 SECONDS = float(JOB["seconds"])
 NFRAMES = max(1, round(SECONDS * FPS))
 RNG = random.Random(SHOT.get("seed", 7))
+SUN_DIR, SUN_EL = Vector((1, 0, 0)), 0.6
+SAMPLES_CAM = []  # (camera, target) along the shot, to clear what stands between them
 
 # ---------------------------------------------------------------- helpers
 
@@ -87,6 +90,34 @@ def mat(color, rough=0.45, emit=None, studs=False, alpha=1.0, name=None):
     return m
 
 
+def caster_mat():
+    """Unseen by the camera, yet it blocks the light: the shadow of something that is not there.
+    (Hiding the object from the camera would also drop its shadow in EEVEE.)"""
+    if "caster" in _MATS:
+        return _MATS["caster"]
+    m = bpy.data.materials.new("caster")
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        if n.type != "OUTPUT_MATERIAL":
+            nt.nodes.remove(n)
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    lp = nt.nodes.new("ShaderNodeLightPath")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    dif = nt.nodes.new("ShaderNodeBsdfDiffuse")
+    tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+    nt.links.new(lp.outputs["Is Camera Ray"], mix.inputs[0])
+    nt.links.new(dif.outputs[0], mix.inputs[1])
+    nt.links.new(tr.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], out.inputs["Surface"])
+    try:
+        m.surface_render_method = "DITHERED"
+    except (AttributeError, TypeError):
+        pass
+    _MATS["caster"] = m
+    return m
+
+
 def box(name, size, loc=(0, 0, 0), color="#999999", bevel=0.08, parent=None, origin=(0, 0, 0), **mk):
     """A cube of `size` whose pivot sits at `origin` (relative to its centre), placed at `loc`."""
     sx, sy, sz = size
@@ -133,7 +164,7 @@ DEFAULT_LOOK = {"skin": "#f2c84b", "shirt": "#2f6fd6", "pants": "#2c3e66", "shoe
 
 def face(head, kind, eyes_color="#111111", glow=None):
     """Eyes and mouth as thin dark blocks on the front (-Y) of the head."""
-    m = {"emit": (glow, 6.0)} if glow else {}
+    m = {"emit": (glow, 3.5)} if glow else {}
     col = glow or eyes_color
     y = -0.61
     if kind in ("scared", "shock"):
@@ -195,7 +226,7 @@ class Rig:
         L = {**DEFAULT_LOOK, **(look or {})}
         self.id, self.look = cid, L
         dark = shadow_of is not None
-        k = dict(alpha=0.62, rough=1.0) if dark else {}
+        k = dict(alpha=0.93, rough=1.0) if dark else {}
         skin = "#050505" if dark else L["skin"]
         shirt = "#050505" if dark else L["shirt"]
         pants = "#050505" if dark else L["pants"]
@@ -391,7 +422,7 @@ def build_set(name, night):
     pal_roof = ["#b8433a", "#3a5f9e", "#4a4a4a", "#8a5a2b", "#2f7a4a"]
     if name in ("street", "town"):
         ground("#4f9e3c")
-        box("road", (12, 400, 0.2), (0, 0, 0.1), "#3c3f44", bevel=0, rough=0.8)
+        box("road", (12, 400, 0.2), (0, 0, 0.1), "#62666e", bevel=0, rough=0.8)
         for sx in (-1, 1):
             box("walk", (4, 400, 0.4), (sx * 8, 0, 0.2), "#b9bcc2", bevel=0, studs=True)
         for i in range(-12, 13):
@@ -410,9 +441,9 @@ def build_set(name, night):
     elif name == "plaza":
         ground("#4f9e3c")
         box("square", (60, 60, 0.3), (0, 0, 0.15), "#c9c3b5", bevel=0, studs=True)
-        box("fountain", (10, 10, 1.6), (0, 0, 0.8), "#9aa3ad", bevel=0.2)
-        box("water", (8.6, 8.6, 0.2), (0, 0, 1.55), "#4aa8e0", bevel=0, rough=0.05)
-        box("pillar", (2, 2, 4.5), (0, 0, 2.2), "#9aa3ad", bevel=0.2)
+        box("fountain", (10, 10, 1.6), (0, 24, 0.8), "#9aa3ad", bevel=0.2)
+        box("water", (8.6, 8.6, 0.2), (0, 24, 1.55), "#4aa8e0", bevel=0, rough=0.05)
+        box("pillar", (2, 2, 4.5), (0, 24, 2.2), "#9aa3ad", bevel=0.2)
         for a in range(8):
             ang = a / 8 * 2 * math.pi
             x, y = math.cos(ang) * 40, math.sin(ang) * 40
@@ -444,8 +475,8 @@ def build_set(name, night):
 
 
 def world(time_of_day):
-    sky = {"day": ("#8cc8ff", "#e6f4ff", 0.9), "dusk": ("#ff9a62", "#ffd0a0", 0.65),
-           "night": ("#0b1430", "#243466", 0.25)}[time_of_day]
+    sky = {"day": ("#8cc8ff", "#e6f4ff", 0.7), "dusk": ("#ff9a62", "#ffd0a0", 0.5),
+           "night": ("#0b1430", "#2a3c78", 0.6)}[time_of_day]
     w = bpy.data.worlds.new("sky")
     bpy.context.scene.world = w
     w.use_nodes = True
@@ -468,7 +499,7 @@ def world(time_of_day):
 def sun(time_of_day, az, el):
     bpy.ops.object.light_add(type="SUN")
     s = bpy.context.active_object
-    s.data.energy = {"day": 4.2, "dusk": 3.0, "night": 0.35}[time_of_day]
+    s.data.energy = {"day": 4.6, "dusk": 3.4, "night": 1.1}[time_of_day]
     s.data.color = {"day": (1, 0.96, 0.9), "dusk": (1, 0.7, 0.45), "night": (0.55, 0.65, 1.0)}[time_of_day]
     s.data.angle = math.radians(1.5)
     # light travels along the sun's -Z: point it from (az, el) down at the ground
@@ -531,12 +562,38 @@ def heading(c, direction):
     return 0.0
 
 
+CAM_DEFAULT_AZ = {"push": 25, "pull": 25, "orbit": -10, "dolly": 80, "low": 20, "top": 0, "follow": 180,
+                  "static": 25, "close": 15, "crane": 30}
+
+
+def sun_azimuth():
+    """World azimuth for sun(). By default the sun sits behind the subject as the camera sees it
+    ("sun": "back"), so shadows stretch towards the lens and read on screen; "front" lights faces and
+    throws shadows away, "side" across. "sun_az" sets it outright."""
+    if "sun_az" in SHOT:
+        return SHOT["sun_az"]
+    cs = SHOT.get("cam", {})
+    tid = (cs.get("target") or "").removesuffix("_shadow")
+    cast = {c["id"]: c for c in SHOT.get("cast", [])}
+    c = cast.get(tid) or next(iter(cast.values()), None)
+    yaw = 0.0
+    if c and not cs.get("look_at"):
+        _, d = cast_path(c, 0.0)
+        yaw = math.degrees(heading(c, d))
+    cam_az = yaw + cs.get("az", CAM_DEFAULT_AZ.get(cs.get("move", "push"), 25))
+    off = {"back": 30, "side": 90, "front": 160}.get(SHOT.get("sun", "back"), 30)
+    # sun() sends light towards (-cos az, -sin az); the camera sits at (sin A, -cos A) from its subject
+    return cam_az + off + 90
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     setup_render()
     tod = SHOT.get("time", "day")
     world(tod)
-    sun_dir, sun_el = sun(tod, SHOT.get("sun_az", 135), SHOT.get("sun_el", 38))
+    global SUN_DIR, SUN_EL
+    sun_dir, sun_el = sun(tod, sun_azimuth(), SHOT.get("sun_el", 30))
+    SUN_DIR, SUN_EL = sun_dir, sun_el
     build_set(SHOT.get("set", "street"), tod == "night")
 
     rigs = {}
@@ -552,12 +609,10 @@ def main():
             # something its owner does not; a dark figure (eyes optional) is the shadow standing up
             r.cast_shadow(False)
             caster = Rig(c["id"] + "_caster", look)
-            for o in caster.meshes:
-                o.visible_camera = False
-                try:
-                    o.visible_diffuse = o.visible_glossy = o.visible_transmission = False
-                except AttributeError:
-                    pass
+            cm = caster_mat()
+            for o in ([] if os.environ.get("TOWN_SHOW_CASTER") else caster.meshes):
+                o.data.materials.clear()
+                o.data.materials.append(cm)
             fig = Rig(c["id"] + "_figure", look, shadow_of=r, glow_eyes=sp.get("eyes"))
             fig.cast_shadow(False)
             shadows[c["id"]] = (caster, fig, sp)
@@ -571,7 +626,8 @@ def main():
             act = c.get("act", "idle")
             if not moving and act in ("walk", "run", "sneak"):
                 act = c.get("then", "idle")
-            r.root.location = pos
+            sink = c.get("sink")  # [[seconds, depth], ...]: sinks into the ground
+            r.root.location = pos - Vector((0, 0, interp(sink, t) if sink else 0))
             r.root.rotation_euler = (0, 0, heading(c, d))
             pose(r, act, t, life)
             r.key(f)
@@ -585,18 +641,20 @@ def main():
                 sact = sp.get("act") or act
                 caster.root.location = spos
                 caster.root.rotation_euler = (0, 0, math.radians(sp["face"]) if "face" in sp else heading(c, d))
-                caster.root.scale = (1, 1, 1) if rise < 0.02 else (0.001, 0.001, 0.001)
+                caster.root.scale = (0.97, 0.97, 0.985) if rise < 0.02 else (0.001, 0.001, 0.001)
                 pose(caster, sact, t + sp.get("offset", 0), life)
                 caster.key(f)
                 # the figure lies along the shadow (feet at the owner, head away from the sun) and stands up
                 ang = math.atan2(sun_dir.x, -sun_dir.y)
-                fig.root.location = spos + Vector((0, 0, 0.02))
-                fig.root.rotation_euler = Euler(((1 - rise) * math.radians(88), 0, ang + math.pi), "XYZ")
+                # standing up, it slides off the owner to where its head lay, and turns to face them
+                fig.root.location = spos + SUN_DIR * (3.2 * rise) + Vector((0, 0, 0.02))
+                fig.root.rotation_euler = Euler(((1 - rise) * math.radians(88), 0, ang + math.pi * (1 - rise)), "XYZ")
                 fig.root.scale = (1, 1, 1) if rise >= 0.02 else (0.001, 0.001, 0.001)
                 pose(fig, sp.get("figure_act", sact), t + sp.get("offset", 0), life)
                 fig.key(f)
 
     camera(rigs)
+    clear_view(rigs)
     sc = bpy.context.scene
     still = JOB.get("still")
     out = JOB["out"].rstrip("/\\")
@@ -627,14 +685,37 @@ def camera(rigs):
     bpy.context.scene.camera = cam
     cam.data.lens = cs.get("lens", 32)
     cam.data.clip_end = 1000
+    # a soft light from the camera keeps faces readable, more so at dusk and night
+    bpy.ops.object.light_add(type="AREA", location=(0, 1.5, 0))
+    fill = bpy.context.active_object
+    fill.parent = cam
+    fill.data.size = 8
+    fill.data.energy = {"day": 160, "dusk": 320, "night": 700}[SHOT.get("time", "day")] * cs.get("fill", 1)
+    fill.data.color = (1, 0.93, 0.85) if SHOT.get("time") != "night" else (0.7, 0.8, 1.0)
+    try:
+        fill.data.use_shadow = False
+    except AttributeError:
+        pass
     tgt = empty("cam_target")
     tid = cs.get("target") or (next(iter(rigs)) if rigs else None)
     height = cs.get("height", 3.6)
+    if move == "close":
+        height = cs.get("height", 4.6)  # a face close-up looks at the head
     if cs.get("look_at"):
         base_target = lambda f: Vector((*cs["look_at"][:2], cs["look_at"][2] if len(cs["look_at"]) > 2 else height))
+    elif tid and tid.endswith("_shadow") and tid[:-7] in rigs:
+        # the middle of a cast member's shadow on the ground
+        r, c = rigs[tid[:-7]]
+        sp = c.get("shadow") or {}
+        fixed = sp.get("at") or (c.get("at", [0, 0]) if sp.get("stay") else None)
+        reach = SUN_DIR * (2.6 / max(0.25, math.tan(SUN_EL)))
+        h0 = cs.get("height", 0.5)
+        base_target = (lambda f: Vector((*fixed, 0)) + reach + Vector((0, 0, h0))) if fixed else             (lambda f: _loc(r.root, f) + reach + Vector((0, 0, h0)))
+        height = h0
     elif tid and tid in rigs:
         r = rigs[tid][0]
-        base_target = lambda f: _loc(r.root, f) + Vector((0, 0, height))
+        sink = rigs[tid][1].get("sink")  # the camera stays on the spot where they sink
+        base_target = lambda f: _loc(r.root, f) + Vector((0, 0, height + (interp(sink, (f - 1) / FPS) if sink else 0)))
     else:
         base_target = lambda f: Vector((0, 0, height))
     tr = cam.constraints.new("TRACK_TO")
@@ -647,6 +728,12 @@ def camera(rigs):
                 "crane": (30, 2, 14, 18)}
     az0, el0, d0, d1 = defaults.get(move, defaults["push"])
     az0 = cs.get("az", az0)
+    # azimuths are measured from the target's face: 0 = in front of it, 90 = its left side seen from... its right
+    yaw0 = 0.0
+    if tid in rigs and not cs.get("look_at"):
+        yaw0 = math.degrees(_rot(rigs[tid][0].root, 1))
+    elif tid and tid.endswith("_shadow") and tid[:-7] in rigs:
+        yaw0 = math.degrees(_rot(rigs[tid[:-7]][0].root, 1))
     el0 = cs.get("el", el0)
     d0 = cs.get("dist", d0)
     d1 = cs.get("dist_to", d1 if "dist" not in cs else d0 * d1 / defaults.get(move, defaults["push"])[2])
@@ -656,25 +743,76 @@ def camera(rigs):
         k = ease((f - 1) / max(1, NFRAMES - 1)) if move != "static" else 0
         t = (f - 1) / FPS
         base = base_target(f)
-        if move == "follow" and tid in rigs:
+        if move == "follow" and tid in rigs and not tid.endswith("_shadow"):
             r = rigs[tid][0]
             yaw = _rot(r.root, f)
-            az = math.degrees(yaw) + az0 - 90
+            az = math.degrees(yaw) + az0
         else:
-            az = az0 + (az1 - az0) * k
+            az = yaw0 + az0 + (az1 - az0) * k
         el = el0 + (el1 - el0) * k
         d = d0 + (d1 - d0) * k
         a, e = math.radians(az - 90), math.radians(el)
         # azimuth 0 = in front of the target (the -Y side), positive = to its right
         off = Vector((math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e))) * d
         shake = Vector((math.sin(t * 1.7), math.sin(t * 1.3 + 1), math.sin(t * 2.1 + 2))) * cs.get("shake", 0.06)
-        cam.location = base + off + shake
+        loc = base + off + shake
+        if SHOT.get("set", "street") in ("street", "town") and abs(loc.x) > 10.5:
+            loc.x = math.copysign(10.5, loc.x)
+        if SHOT.get("set") == "room":
+            loc.x, loc.y, loc.z = max(-11, min(14, loc.x)), max(-14, min(11, loc.y)), min(15, loc.z)
+        loc.z = max(0.6, loc.z)
+        cam.location = loc
+        SAMPLES_CAM.append((loc.copy(), base.copy()))
         tgt.location = base + shake * 0.5
         cam.keyframe_insert("location", frame=f)
         tgt.keyframe_insert("location", frame=f)
         if cs.get("lens_to"):
             cam.data.lens = cs.get("lens", 32) + (cs["lens_to"] - cs.get("lens", 32)) * k
             cam.data.keyframe_insert("lens", frame=f)
+
+
+def _seg_hits_box(p0, p1, lo, hi):
+    """Does the segment p0-p1 pass through the axis-aligned box lo-hi (slab test)?"""
+    t0, t1 = 0.0, 1.0
+    d = p1 - p0
+    for i in range(3):
+        if abs(d[i]) < 1e-9:
+            if p0[i] < lo[i] or p0[i] > hi[i]:
+                return False
+            continue
+        a, b = (lo[i] - p0[i]) / d[i], (hi[i] - p0[i]) / d[i]
+        if a > b:
+            a, b = b, a
+        t0, t1 = max(t0, a), min(t1, b)
+        if t0 > t1:
+            return False
+    return True
+
+
+def clear_view(rigs):
+    """Hide from the camera (but keep their shadows) set pieces between the camera and its subject:
+    a lamp post or a wall in front of the lens would fill the frame."""
+    keep = set()
+    for r, c in rigs.values():
+        keep |= {o.name for o in r.meshes}
+    pts = SAMPLES_CAM[::max(1, len(SAMPLES_CAM) // 12)] + SAMPLES_CAM[-1:]
+    for o in bpy.context.scene.objects:
+        if o.type != "MESH" or o.name in keep or o.name.startswith(("baseplate", "road", "walk", "dash", "square", "floor")):
+            continue
+        cs = [o.matrix_world @ Vector(v) for v in o.bound_box]
+        lo = Vector((min(v.x for v in cs), min(v.y for v in cs), min(v.z for v in cs))) - Vector((0.4, 0.4, 0.4))
+        hi = Vector((max(v.x for v in cs), max(v.y for v in cs), max(v.z for v in cs))) + Vector((0.4, 0.4, 0.4))
+        for cam, tgt in pts:
+            # stop short of the subject so the ground under it is never hidden
+            end = cam.lerp(tgt, 0.9)
+            near = Vector((max(lo.x - cam.x, 0, cam.x - hi.x), max(lo.y - cam.y, 0, cam.y - hi.y), max(lo.z - cam.z, 0, cam.z - hi.z))).length
+            if _seg_hits_box(cam, end, lo, hi) or near < 4.0:
+                # a house goes as a whole (walls, roof, door and windows)
+                group = o.parent if o.parent and o.parent.type == "EMPTY" else o
+                for ob in [group, *group.children_recursive]:
+                    if ob.type == "MESH":
+                        ob.visible_camera = False
+                break
 
 
 def _fc(o):

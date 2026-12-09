@@ -557,7 +557,7 @@ def check_town(project, profile, script):
         cam = s.get("cam") or {}
         if cam.get("move", "push") not in TOWN_MOVES:
             errors.append(f"{where}: cam move {cam.get('move')!r}; use one of {', '.join(TOWN_MOVES)}")
-        if cam.get("target") and cam["target"] not in {c.get("id") for c in cast}:
+        if cam.get("target") and cam["target"].removesuffix("_shadow") not in {c.get("id") for c in cast}:
             errors.append(f"{where}: cam target {cam['target']!r} is not in this shot's cast")
         look = (s.get("set"), cam.get("move"), cam.get("target"))
         if prev == look:
