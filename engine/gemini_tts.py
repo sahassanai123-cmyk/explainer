@@ -9,6 +9,8 @@ The free tier allows only a few requests a day, so the preview asks once for the
 """
 import base64
 import hashlib
+import re
+import difflib
 import json
 import os
 import struct
@@ -210,7 +212,77 @@ def take(says, cfg, cache, also=()):
     head = gaps[0][1] if gaps and gaps[0][0] < 0.05 else 0.0
     tail = gaps[-1][0] if gaps and gaps[-1][1] > total - 0.05 else total
     inner = [g for g in gaps if head < g[0] and g[1] < tail]
-    return wav, split_lines([max(1, len(s)) for s in says], inner, head, tail)
+    spans = align_lines(wav, says, inner, head, tail)
+    return wav, spans or split_lines([max(1, len(s)) for s in says], inner, head, tail)
+
+
+def _bare(text):
+    return re.sub(r"[\s\W\d]", "", text)
+
+
+def heard(wav):
+    """Every Thai character whisper hears in the take, with its time: [[char, t], ...].
+    Cached next to the take (about a minute of CPU for a two-minute clip); [] when whisper fails."""
+    cached = wav.with_suffix(".heard.json")
+    if cached.exists():
+        return json.loads(cached.read_text(encoding="utf-8"))
+    try:
+        from faster_whisper import WhisperModel
+        model = WhisperModel("small", device="cpu", compute_type="int8")
+        segs, _ = model.transcribe(str(wav), language="th", word_timestamps=True, condition_on_previous_text=False)
+        out = []
+        for seg in segs:
+            for w in seg.words or []:
+                txt = _bare(w.word)
+                out += [[c, round(w.start + (w.end - w.start) * k / len(txt), 3)] for k, c in enumerate(txt)]
+    except Exception as e:  # no whisper here: the pause-length split still works
+        print(f"whisper: {type(e).__name__}: {e}", file=sys.stderr)
+        return []
+    cached.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+    return out
+
+
+def align_lines(wav, says, pauses, head, tail, min_match=0.45):
+    """Cut the take where each line really ends: whisper's characters are matched to the script's
+    (difflib), which gives when each line's last and the next line's first word are spoken, and
+    the cut goes in the pause between them (else halfway). A take cut only by pause lengths can
+    put a sentence's end into the next line, and the song breaks then land mid-sentence.
+    Returns one (start, end) per line, or None when too little of the script was heard."""
+    if len(says) == 1:
+        return [(head, tail)]
+    chars = heard(wav)
+    script = [_bare(s) for s in says]
+    S, T = "".join(script), "".join(c for c, _ in chars)
+    if not S or not T:
+        return None
+    at = {}
+    for a, b, n in difflib.SequenceMatcher(None, S, T, autojunk=False).get_matching_blocks():
+        for k in range(n):
+            at[a + k] = chars[b + k][1]
+    if len(at) < min_match * len(S):
+        return None
+    firsts, lasts, pos = [], [], 0
+    for line in script:
+        idx = [at[j] for j in range(pos, pos + len(line)) if j in at]
+        firsts.append(idx[0] if idx else None)
+        lasts.append(idx[-1] if idx else None)
+        pos += len(line)
+    cuts = []
+    for i in range(len(says) - 1):
+        a, b = lasts[i], firsts[i + 1]
+        if a is None or b is None or b < a:
+            return None
+        lo = cuts[-1][1] if cuts else head
+        # the pause between the two words, the longest if several; else cut halfway
+        between = [g for g in pauses if g[0] >= a - 0.15 and g[1] <= b + 0.35 and g[0] > lo]
+        g = max(between, key=lambda g: g[1] - g[0]) if between else ((a + b) / 2, (a + b) / 2)
+        cuts.append(g)
+    out, start = [], head
+    for g in cuts:
+        out.append((start, g[0]))
+        start = g[1]
+    out.append((start, tail))
+    return out if all(b - a > 0.3 for a, b in out) else None
 
 
 def split_lines(sizes, pauses, head, tail, weight=4.0):

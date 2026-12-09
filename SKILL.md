@@ -87,7 +87,7 @@ values then apply to every later video.
   `"tts": {"provider": "gemini"}`. The Studio's "พากย์เสียงจริง" dialog asks every time
   (ElevenLabs, credits; or Google Gemini, free daily quota) and saves the pick in script.json.
   Gemini (`tts.gemini.model` / `voice` / `style`, key `GEMINI_API_KEY` saved from the Studio's
-  settings) reads the whole script in one request, the take is cut per line at its pauses
+  settings) reads the whole script in one request, the take is cut per line in the pause where whisper hears each line end (pause lengths alone when whisper cannot follow it)
   (a take the preview already made is reused), and words are spread evenly over each line. It
   reads one narrator only: a script with a `cast` needs ElevenLabs. Quota used up: HTTP 429.
 - A one-off override for a single video goes in that video's `script.json` (`duration_sec`, or a
