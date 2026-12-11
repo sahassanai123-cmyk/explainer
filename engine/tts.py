@@ -334,20 +334,34 @@ def per_line(script, tts, cast, build):
     return lines, total
 
 
+def spread(n, d, anchors=()):
+    """Seconds into a line (0..d) for each of its n characters: straight between the characters
+    whisper heard (`anchors`: [(index, seconds)]), evenly where it heard none."""
+    pts = [(0, 0.0)] + [(k, x) for k, x in anchors if 0 < k < n and 0 < x < d] + [(n, d)]
+    out, j = [], 0
+    for k in range(n):
+        while pts[j + 1][0] <= k and j + 2 < len(pts):
+            j += 1
+        (k0, x0), (k1, x1) = pts[j], pts[j + 1]
+        out.append(x0 + (x1 - x0) * (k - k0) / max(1, k1 - k0))
+    return out
+
+
 def gemini_voice(script, tts, build, gap=NARRATOR_GAP):
     """The Gemini voice: one take of the whole script (cached by text and voice; a take the
     preview already made is reused), cut per line and laid out with short gaps and song breaks.
-    Gemini gives no timings, so each line's characters are spread evenly. Writes voice.wav."""
+    Gemini gives no timings: characters follow what whisper heard, evenly in between. Writes voice.wav."""
     cfg = tts.get("gemini", {})
     cache = build / "lines"
     cache.mkdir(parents=True, exist_ok=True)
     others = [d for d in (build / "preview" / "lines", build.parent / "lines") if d != cache]
-    wav, spans = gemini_tts.take([l["say"] for l in script["lines"]], cfg, cache, also=others)
+    says = [l["say"] for l in script["lines"]]
+    wav, spans = gemini_tts.take(says, cfg, cache, also=others)
+    anchors = gemini_tts.char_anchors(wav, says, spans)
     lines, t, filt = [], LEAD_IN, []
     for i, (l, (a, b)) in enumerate(zip(script["lines"], spans)):
         d = max(0.2, b - a)
-        n = max(1, len(l["say"]))
-        charT = [t + k * d / n for k in range(len(l["say"]))]
+        charT = [t + x for x in spread(len(l["say"]), d, anchors[i])]
         lines.append({"say": l["say"], "start": 0.0 if i == 0 else t - 0.12, "charT": charT, "silent": False})
         filt.append(f"[s{i}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,aresample=48000,"
                     f"adelay={int(t * 1000)}:all=1[a{i}]")

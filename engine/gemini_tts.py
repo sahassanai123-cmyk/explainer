@@ -242,7 +242,43 @@ def heard(wav):
     return out
 
 
-def align_lines(wav, says, pauses, head, tail, min_match=0.45):
+def matched(wav, S, min_run=3):
+    """{index in S: time} for the script characters whisper heard, from runs of at least
+    `min_run` characters in a row only. A lone matched vowel is usually a stray hit on a word
+    whisper misheard (numbers read as words, English names): one such hit once stretched a line
+    over the next line's first words and every picture after it came late. None: nothing heard."""
+    chars = heard(wav)
+    T = "".join(c for c, _ in chars)
+    if not S or not T:
+        return None
+    at = {}
+    for a, b, n in difflib.SequenceMatcher(None, S, T, autojunk=False).get_matching_blocks():
+        if n >= min_run:
+            for k in range(n):
+                at[a + k] = chars[b + k][1]
+    return at
+
+
+def char_anchors(wav, says, spans):
+    """Per line, [(index in say, seconds after the line's span start)] for characters whisper
+    heard, increasing in time, so a line's cues can follow the real speech instead of an even
+    spread. Empty lists when whisper heard nothing."""
+    S = "".join(_bare(s) for s in says)
+    at = matched(wav, S) or {}
+    out, pos = [], 0
+    for say, (a, b) in zip(says, spans):
+        idx = [k for k, c in enumerate(say) if _bare(c)]
+        pts = []
+        for j, k in enumerate(idx):
+            t = at.get(pos + j)
+            if t is not None and a - 0.1 <= t <= b + 0.1 and (not pts or t > pts[-1][1] + a):
+                pts.append((k, max(0.0, t - a)))
+        out.append(pts)
+        pos += len(idx)
+    return out
+
+
+def align_lines(wav, says, pauses, head, tail, min_match=0.3):
     """Cut the take where each line really ends: whisper's characters are matched to the script's
     (difflib), which gives when each line's last and the next line's first word are spoken, and
     the cut goes in the pause between them (else halfway). A take cut only by pause lengths can
@@ -250,16 +286,10 @@ def align_lines(wav, says, pauses, head, tail, min_match=0.45):
     Returns one (start, end) per line, or None when too little of the script was heard."""
     if len(says) == 1:
         return [(head, tail)]
-    chars = heard(wav)
     script = [_bare(s) for s in says]
-    S, T = "".join(script), "".join(c for c, _ in chars)
-    if not S or not T:
-        return None
-    at = {}
-    for a, b, n in difflib.SequenceMatcher(None, S, T, autojunk=False).get_matching_blocks():
-        for k in range(n):
-            at[a + k] = chars[b + k][1]
-    if len(at) < min_match * len(S):
+    S = "".join(script)
+    at = matched(wav, S)
+    if at is None or len(at) < min_match * len(S):
         return None
     firsts, lasts, pos = [], [], 0
     for line in script:
@@ -274,7 +304,8 @@ def align_lines(wav, says, pauses, head, tail, min_match=0.45):
             return None
         lo = cuts[-1][1] if cuts else head
         # the pause between the two words, the longest if several; else cut halfway
-        between = [g for g in pauses if g[0] >= a - 0.15 and g[1] <= b + 0.35 and g[0] > lo]
+        # (a pause may run past b: whisper often stamps a line's first word a little early)
+        between = [g for g in pauses if a - 0.15 <= g[0] <= b + 0.35 and g[0] > lo]
         g = max(between, key=lambda g: g[1] - g[0]) if between else ((a + b) / 2, (a + b) / 2)
         cuts.append(g)
     out, start = [], head
