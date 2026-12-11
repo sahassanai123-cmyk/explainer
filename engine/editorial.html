@@ -91,7 +91,7 @@
     font-family: Anton, Kanit, sans-serif; line-height: 1.05; box-shadow: inset 0 0 0 3px rgba(0,0,0,.18); }
   .disc .lbl .side { position: absolute; top: 13%; font-size: .55em; letter-spacing: .2em; opacity: .85; }
   .disc .lbl .t { max-width: 72%; overflow: hidden; }
-  .disc .lbl .rpm { position: absolute; bottom: 12%; font-size: .5em; letter-spacing: .12em; opacity: .85; }
+  .disc .lbl .rpm { position: absolute; bottom: 12%; font-size: .5em; letter-spacing: .12em; opacity: .85; white-space: nowrap; }
   .disc .lbl .bar { position: absolute; left: 8%; right: 56%; top: 49%; height: 3px; background: rgba(0,0,0,.35); }
   .disc .hole { position: absolute; left: 50%; top: 50%; width: 3%; height: 3%; margin: -1.5% 0 0 -1.5%; border-radius: 50%;
     background: radial-gradient(circle, #d9dbe0 0 35%, #55585e 60%, #1a1a1a); z-index: 2; }
@@ -353,6 +353,22 @@ function turntable(scene, line, s, c, x, y, D) {
     + `<span class="bar"></span><span class="rpm">${s.year || ""}${s.year ? " · " : ""}33⅓ RPM</span>`);
   Object.assign(lbl.style, { left: px((D - ld) / 2), top: px((D - ld) / 2), width: px(ld), height: px(ld), fontSize: px(D * 0.042) });
   disc.appendChild(lbl);
+  // a long title ("CALIFORNICATION") or the year line must fit the label, never be cut off or wrap
+  FITS.push(() => {
+    for (const [sel, max] of [[".t", 0.72], [".rpm", 0.8]]) {
+      const t = lbl.querySelector(sel), fs = parseFloat(getComputedStyle(t).fontSize);
+      const words = sel === ".t" ? [...t.textContent.split(/\s+/)] : [t.textContent];
+      const probe = el("span", "", "");
+      Object.assign(probe.style, { position: "absolute", visibility: "hidden", whiteSpace: "nowrap",
+        font: getComputedStyle(t).font, letterSpacing: getComputedStyle(t).letterSpacing });
+      lbl.appendChild(probe);
+      let w = 0;
+      // offsetWidth: layout size in stage px, untouched by the stage scale and the record's spin
+      for (const wd of words) { probe.textContent = wd; w = Math.max(w, probe.offsetWidth); }
+      probe.remove();
+      if (w > ld * max) t.style.fontSize = (fs * ld * max / w) + "px";
+    }
+  });
   disc.appendChild(el("div", "hole"));
   const sheen = el("div", "sheen");
   Object.assign(sheen.style, { left: px(m), top: px(m), width: px(D), height: px(D) });
