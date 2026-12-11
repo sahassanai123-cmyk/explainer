@@ -273,6 +273,8 @@ Every video, 6–8 lines in total:
    ("ซีเนียร์คนนี้ไม่พูดสักคำ ลบโค้ดคุณเหลือบรรทัดเดียว"), a shocking before/after, a pain the
    viewer feels right now as a question. Never open with a plain fact like a star count.
    Use `character` when there is a face or mascot, otherwise `hero` or `compare`.
+   **A clip about a person, band or team says their name as the first words of line 1, with
+   their picture**, the hook fact after the name; never a mystery "ชายคนหนึ่ง..." opening.
 2. **Topic reveal (line 2): name the thing, big.** `title` with the name, its picture and,
    for repos, the star badge. The viewer must know exactly what the video is about by second 8.
 3. **The point (2–3 lines):** what it does and how, with the strongest real proof (a real
@@ -359,6 +361,10 @@ or edited footage). Use it when the user asks for a real-photo story, or a Studi
 carries `[สไตล์ สารคดี]`.
 
 **Fixed rules**
+- **A story about a person, team or band names them in the first 3 seconds** (same rule as the
+  editorial style, the user 2026-12-11): line 1's `say` starts with the name, the `headline`
+  carries the name, and line 1's picture or clip shows them so a stranger knows who it is. Never
+  open on "ชายคนหนึ่ง..." or a place; the hook fact follows the name in the same line.
 - At most 180 s; aim for `profile.documentary.duration_sec` (150) unless the story is small.
 - Every project exports **both** 1080x1920 and 1920x1080 from one script and one voice.
 - Clips are always muted; no music. Voice and the usual sound effects only.
