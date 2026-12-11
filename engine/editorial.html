@@ -421,7 +421,7 @@ const SCENES = {
   // the name huge: duotone photo (left half / top half), title + name + years + a Thai line
   title(scene, line, s) {
     const c = captionParts(line);
-    pic(scene, line, media(s), L({ x: 0, y: 0, w: 820, h: 1080 }, { x: 0, y: 0, w: 1080, h: 860 }), "duo ht");
+    pic(scene, line, media(s), L({ x: 0, y: 0, w: 820, h: 1080 }, { x: 0, y: 0, w: 1080, h: 860 }), s.tone || "duo ht");
     const x = L(900, 80), y = L(110, 910);
     label(scene, s.label || "", x, y, line.start + 4 * F);
     rule(scene, x, y + 50, L(900, 920), line.start + 6 * F);

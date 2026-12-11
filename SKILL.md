@@ -492,6 +492,17 @@ famous song is named. Use it when the user asks for this look or a Studio messag
   `"formats": [{"width": 1080, "height": 1920}, {"width": 1920, "height": 1080}]` (the default when
   omitted). The template has its own layout for each shape; hand tweaks are kept per size
   (`tweaks@1080x1920`). Check both sizes with snap.py.
+- **Name the artist in the first 3 seconds** (the user, 2026-12-11: every clip opened on
+  "เด็กหนุ่มคนหนึ่ง..." over a station photo, and nobody knew whose story it was without reading
+  the post). The general "hook before topic reveal" order does **not** apply here: line 1 is a
+  `title` scene whose `say` **starts with the artist's name**, prints the name huge (`title`,
+  `titleCue` on the name), and shows the artist's most recognisable photo or footage (the face
+  at their famous peak: never a place, a building, a record or an object). The hook rides in the
+  same line right after the name: name + the surprising fact ("เดอะโรลลิงสโตนส์ วงร็อกที่เล่นมา
+  หกสิบปี ทุกอย่างเริ่มจากแผ่นเสียงสองแผ่น บนชานชาลารถไฟ"). The story from the beginning starts
+  at line 2. script.json carries `"artist": {"say": "เดอะโรลลิงสโตนส์", "show": "THE ROLLING STONES"}`
+  and `check.py` errors when line 1 does not say it within 2.5 s or print it. Read line 1's picture
+  before the review stop: a stranger must recognise the artist from it.
 - At most 180 s (`check.py` counts the song breaks too); the length the user picked, else about 75 s.
 - `"theme": {"paper", "ink", "accent"}` in the artist's colours (2Pac: cream / black / bandana red).
 - **Song hooks.** A line that names a famous song ends on the song's name, and carries
@@ -551,7 +562,7 @@ Never put playful sounds on a sad line: a scene about a death is `dark`, even in
 | type | default bg | use for | fields |
 |---|---|---|---|
 | `cover` | dark | the hook | `rows` (stacked Thai lines; the caption's accent comes below, huge), `stamp` + `stampCue`, `fig` (small caption under the sticker) |
-| `title` | paper | the name reveal | `title` (huge Latin), `titleCue`, `name`, `years`; duotone photo on the left half |
+| `title` | paper | line 1: the name reveal | `title` (huge Latin), `titleCue`, `name`, `years`; duotone photo on the left half; `tone: "color"` when the duotone hides the face (line 1 must be recognisable) |
 | `photo` | paper | a fact with a picture | `side`: `left`/`right`, `tone` (`ht` halftone, `duo`, `mono`, `color`), `fig` |
 | `footage` | dark | real footage full screen | `tone` (default `mono`) |
 | `song` | dark | the song moment (with `"song"` on the line) | `title`, `year`; a record spins, the title slams in on the accent, flashes when the hook hits |

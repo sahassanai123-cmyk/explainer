@@ -286,6 +286,37 @@ EDITORIAL_SCENES = {"cover": [], "title": ["title"], "photo": ["media"], "footag
 EDITORIAL_MAX_SEC = 180
 
 
+EDITORIAL_NAME_SEC = 2.5   # the artist's name must be heard within this many seconds of the start
+
+
+def editorial_opening(script, cps):
+    """The viewer must know whose story this is in the first seconds, without reading the post's
+    caption (the user, 2026-12-11: every clip opened on "a young man..." over a station photo).
+    script.json "artist": {"say": the name as the voice reads it, "show": the name as printed}.
+    Line 1 says the name within EDITORIAL_NAME_SEC, prints it big, and shows the artist."""
+    a = script.get("artist")
+    if not isinstance(a, dict) or not a.get("say") or not a.get("show"):
+        return ["script.json needs \"artist\": {\"say\": <name as spoken, Thai>, \"show\": <name as printed>} "
+                "so line 1 can be checked to name the artist"]
+    lines = script.get("lines") or [{}]
+    first, s = lines[0], lines[0].get("scene", {})
+    out = []
+    say = first.get("say", "")
+    at = say.find(a["say"])
+    if at < 0:
+        out.append(f"line 1: say never names \"{a['say']}\"; open on the artist's name, the story hook after it")
+    elif at / cps > EDITORIAL_NAME_SEC:
+        out.append(f"line 1: \"{a['say']}\" is heard about {at / cps:.1f}s in; say it in the first "
+                   f"{EDITORIAL_NAME_SEC:g}s (put the name first)")
+    shown = " ".join(str(x) for x in (s.get("title"), s.get("stamp"), first.get("caption")) if x)
+    norm = lambda x: re.sub(r"[\s\[\]]", "", x).upper()
+    if norm(a["show"]) not in norm(shown):
+        out.append(f"line 1: \"{a['show']}\" is not on screen; use a title scene (title) or a cover stamp with the name")
+    if not s.get("media"):
+        out.append("line 1: needs media, a picture of the artist people recognise")
+    return out
+
+
 def check_editorial(project, profile, script):
     errors, warnings = [], []
     project = Path(project)
@@ -293,6 +324,7 @@ def check_editorial(project, profile, script):
     src_file = project / "media" / "sources.json"
     sources = json.loads(src_file.read_text(encoding="utf-8")) if src_file.is_file() else {}
     cps = profile["tts"].get("chars_per_sec", 13)
+    errors += editorial_opening(script, cps)
     hold = 0.0
     for n, line in enumerate(lines, 1):
         say, cap, s = line.get("say", ""), line.get("caption", ""), line.get("scene", {})
