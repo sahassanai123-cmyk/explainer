@@ -116,10 +116,22 @@ export function prepare(project, timelinePath, urlFor = f => pathToFileURL(f).hr
     if (l.scene.src) l.scene.srcUrl = urlFor(path.resolve(project, l.scene.src));
   }
   // documentary media (any field named "media", at any depth) gets its URL alongside
+  // width / height of a picture or clip (ffprobe), so editorial sticker frames take its shape
+  const aspects = {};
+  function aspectOf(file) {
+    if (file in aspects) return aspects[file];
+    const r = spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+      "-of", "csv=p=0:s=x", file], { encoding: "utf8" });
+    const [w, h] = String(r.stdout || "").trim().split("x").map(Number);
+    return (aspects[file] = w > 0 && h > 0 ? w / h : null);
+  }
   function mediaUrls(o) {
     if (Array.isArray(o)) return o.forEach(mediaUrls);
     if (!o || typeof o !== "object") return;
-    if (typeof o.media === "string") o.mediaUrl = urlFor(path.resolve(project, o.media));
+    if (typeof o.media === "string") {
+      o.mediaUrl = urlFor(path.resolve(project, o.media));
+      if (editorial && o.mediaAspect === undefined) o.mediaAspect = aspectOf(path.resolve(project, o.media));
+    }
     Object.values(o).forEach(mediaUrls);
   }
   const docu = script.style === "documentary";
