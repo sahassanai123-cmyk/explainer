@@ -195,6 +195,14 @@ function renderFacts() {
 }
 $("namesSave").onclick = async () => {
   const names = $("namesBox").value.split("\n").map(s => s.trim()).filter(Boolean);
-  await api(`/api/p/${S.slug}/studio`, { method: "PUT", body: { names } });
-  await loadState(); renderSceneIssues();
+  try {
+    // saving also puts the right spelling into the script where a line has a near-miss
+    const r = await api(`/api/p/${S.slug}/studio`, { method: "PUT", body: { names, fix: true } });
+    await loadState(); renderSceneIssues();
+    const fixed = r.fixed || [];
+    if (fixed.length) {
+      await refreshPreview();
+      status(`บันทึกชื่อแล้ว · แก้ในบท ${fixed.length} จุด: ` + fixed.map(f => `ฉาก ${f.line} "${f.old}" → "${f.new}"`).join(", ") + " (Ctrl+Z ย้อนได้)");
+    } else status("บันทึกชื่อแล้ว · ในบทไม่มีชื่อที่สะกดเพี้ยน");
+  } catch (e) { status("บันทึกชื่อไม่สำเร็จ: " + e.message, true); }
 };

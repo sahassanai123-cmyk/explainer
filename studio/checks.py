@@ -109,24 +109,41 @@ FOLLOWS = set("ะัาำิีึืุู็่้๊๋์ํ")
 LEADS = set("เแโใไ")
 
 
+def latin(ch):
+    return ch.isascii() and ch.isalnum()
+
+
 def cuts_syllable(text, a, b):
     """True when text[a:b] starts or ends inside a Thai syllable."""
     return (text[a] in FOLLOWS or (a > 0 and text[a - 1] in LEADS)
             or (b < len(text) and text[b] in FOLLOWS) or text[b - 1] in LEADS)
 
 
-def near_misses(text, name):
+def exact_spans(text, name):
+    """Where name is already spelled right in text (case ignored)."""
+    low, target, out = text.lower(), name.lower(), []
+    j = low.find(target) if target else -1
+    while j >= 0:
+        out.append((j, j + len(target)))
+        j = low.find(target, j + 1)
+    return out
+
+
+def near_misses(text, name, protected=()):
     """Spots in text that look like name but are spelled differently."""
+    return [text[i:i + L].strip() for i, L in near_miss_spans(text, name, protected)]
+
+
+def near_miss_spans(text, name, protected=()):
+    """(start, length) of each spot in text that looks like name but is spelled differently.
+    protected: more (start, end) spans to leave alone, such as other names spelled right."""
     hits, n = [], len(name)
     # short names ("เคน") look like everyday words ("คน"); only longer names are worth checking
     if n < 5:
         return hits
     low, target = text.lower(), name.lower()
     # where the name is already spelled right; a window touching one is part of it, not a misspelling
-    exact, j = [], low.find(target)
-    while j >= 0:
-        exact.append((j, j + n))
-        j = low.find(target, j + 1)
+    exact = exact_spans(text, name) + list(protected)
     for L in ((n,) if n < 7 else range(n - 2, n + 3)):
         for i in range(0, len(low) - L + 1):
             cand = low[i:i + L]
@@ -134,6 +151,9 @@ def near_misses(text, name):
                 continue
             # a window that cuts a Thai syllable is part of other words ("จากเกา|ะ" is not "จาเมกา")
             if cuts_syllable(low, i, i + L):
+                continue
+            # nor one that cuts a Latin word ("Bon Jov|y")
+            if (i > 0 and latin(low[i - 1]) and latin(low[i])) or (i + L < len(low) and latin(low[i + L - 1]) and latin(low[i + L])):
                 continue
             if cand[0] != target[0] and cand[-1] != target[-1]:
                 continue
@@ -150,7 +170,31 @@ def near_misses(text, name):
                 g["best"] = (i, L, r)
         else:
             groups.append({"end": i + L, "best": (i, L, r)})
-    return [text[i:i + L].strip() for i, L, _ in (g["best"] for g in groups)]
+    out = []
+    for i, L, _ in (g["best"] for g in groups):
+        # the window may carry a space at either end; the spot is the word inside it
+        while L and text[i].isspace():
+            i, L = i + 1, L - 1
+        while L and text[i + L - 1].isspace():
+            L -= 1
+        if L:
+            out.append((i, L))
+    return out
+
+
+def fix_names(text, names):
+    """text with near-misses of names replaced by the right spelling, and what changed.
+    Longer names go first, and a spot that is another listed name spelled right is never
+    touched ("Bongiovi" stays when both it and "Bon Jovi" are listed)."""
+    changes = []
+    for name in sorted({n for n in names if n}, key=len, reverse=True):
+        # a shorter name inside this one ("จอน" in "จอน บอน โจวี่") must not shield its misspellings
+        protected = [sp for other in names if other and other.lower() not in name.lower()
+                     for sp in exact_spans(text, other)]
+        for i, L in sorted(near_miss_spans(text, name, protected), reverse=True):
+            changes.append((text[i:i + L], name))
+            text = text[:i] + name + text[i + L:]
+    return text, changes
 
 
 def names(project, script, studio):

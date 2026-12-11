@@ -43,7 +43,7 @@ from projects import (
     list_projects, make_cover, make_thumbs, PREPARED, prepared, project_state, real_voice_current, refresh,
 )
 from editing import (
-    add_media, candidates, replace_text, save_lines, scene_op, set_parts, set_tweaks, swap_media,
+    add_media, candidates, fix_name_spellings, replace_text, save_lines, scene_op, set_parts, set_tweaks, swap_media,
 )
 from readings import add_glossary, fix_reading, SPEAK, speak, swap_words
 from publishing import publish_batch_info, publish_info, retry_thumbs, save_channels, start_publish, upload_cover
@@ -347,7 +347,8 @@ class Handler(BaseHTTPRequestHandler):
                     st = read_json(project / "studio.json", {})
                     st.update({k: data[k] for k in ("names", "facts") if k in data})
                     write_json(project / "studio.json", st)
-                    return self.send(200, {"ok": True})
+                    fixed = fix_name_spellings(slug, data["names"]) if data.get("fix") and "names" in data else []
+                    return self.send(200, {"ok": True, "fixed": fixed})
                 if what == "publish":
                     if busy(slug, "publish"):
                         return self.send(409, {"error": "กำลังโพสต์คลิปนี้อยู่"})

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from core import lock, project_dir, PY, read_json, run, sizes_of, view_size, write_json
 from history import snapshot
+from checks import fix_names
 
 
 def set_tweaks(slug, items, fmt=None):
@@ -259,3 +260,32 @@ def save_lines(slug, edits):
                     line[k] = e[k]
         write_json(project / "script.json", script)
         run(PY, "script_txt.py", str(project), "--take", "json")
+
+
+def fix_name_spellings(slug, names):
+    """Put the right spelling of the project's names into every line's say and caption,
+    where the script has a near-miss of one. One undo step; returns [{line, old, new}]."""
+    project = project_dir(slug)
+    names = [n for n in names if n]
+    if not names:
+        return []
+    with lock(slug):
+        code, out = run(PY, "script_txt.py", str(project))  # pick up any hand edits to script.txt first
+        if code == 2:
+            run(PY, "script_txt.py", str(project), "--take", "txt")
+        script = read_json(project / "script.json")
+        found = []
+        for n, line in enumerate(script.get("lines", []), 1):
+            for k in ("say", "caption"):
+                if isinstance(line.get(k), str):
+                    text, changes = fix_names(line[k], names)
+                    if changes:
+                        found.append((line, k, text, [{"line": n, "old": a, "new": b} for a, b in changes]))
+        if not found:
+            return []
+        snapshot(project, "แก้ชื่อเฉพาะ")
+        for line, k, text, _ in found:
+            line[k] = text
+        write_json(project / "script.json", script)
+        run(PY, "script_txt.py", str(project), "--take", "json")
+        return [c for *_, cs in found for c in cs]
