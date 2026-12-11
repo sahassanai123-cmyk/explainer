@@ -49,6 +49,11 @@ async function scanLayout() {
           add("warn", "ขึ้นช้าไป ยังเลื่อนเข้าไม่สุดตอนตัดฉาก: ให้คำนี้มาก่อนท้ายประโยค หรือเติมคำหลังมันในบทพูด", r);
         }
       }
+      // letters on a turned part (the label of a spinning record) step down the screen one by
+      // one, which reads as a new line: rows are measured with the turn taken off for a moment
+      const turned = turnedAncestors(el, w);
+      const saved = turned.map(a => a.getAttribute("style"));
+      for (const a of turned) { a.style.setProperty("transform", "none", "important"); a.style.setProperty("rotate", "none", "important"); }
       for (const node of el.childNodes) {
         if (node.nodeType !== 3 || !node.textContent.trim()) continue;
         const rows = lineRows(node, doc);
@@ -67,6 +72,7 @@ async function scanLayout() {
           add("warn", `คำเดียวตกบรรทัด ("${lastText}")`);
         }
       }
+      turned.forEach((a, k) => saved[k] == null ? a.removeAttribute("style") : a.setAttribute("style", saved[k]));
     }
   }
   await w.seekTo(keep, Math.round(keep * FPS));
@@ -121,6 +127,16 @@ function boxOf(el, w) {
 }
 
 // lines a text node wraps onto: where each starts (character index) and how wide it is
+// el and the elements around it that are turned (rotated or skewed), nearest first
+function turnedAncestors(el, w) {
+  const out = [];
+  for (let a = el; a && a.id !== "stage"; a = a.parentElement) {
+    const cs = w.getComputedStyle(a), m = cs.transform;
+    const rot = cs.rotate && cs.rotate !== "none" && parseFloat(cs.rotate.split(" ").pop()) !== 0;
+    if (rot || (m && m !== "none" && /^matrix\(/.test(m) && m.slice(7, -1).split(",").slice(1, 3).some(v => Math.abs(parseFloat(v)) > 1e-4))) out.push(a);
+  }
+  return out;
+}
 function lineRows(node, doc) {
   const range = doc.createRange();
   const rows = [];

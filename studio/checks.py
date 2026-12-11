@@ -188,8 +188,10 @@ def fix_names(text, names):
     touched ("Bongiovi" stays when both it and "Bon Jovi" are listed)."""
     changes = []
     for name in sorted({n for n in names if n}, key=len, reverse=True):
-        # a shorter name inside this one ("จอน" in "จอน บอน โจวี่") must not shield its misspellings
-        protected = [sp for other in names if other and other.lower() not in name.lower()
+        # every other listed name spelled right is left alone, even one inside this name
+        # ("กลายเป็น บอน โจวี่" is not "จอน บอน โจวี่" misspelled); only very short ones
+        # ("จอน") are too common to count, as near_miss_spans skips them too
+        protected = [sp for other in names if other and other != name and len(other) >= 5
                      for sp in exact_spans(text, other)]
         for i, L in sorted(near_miss_spans(text, name, protected), reverse=True):
             changes.append((text[i:i + L], name))
@@ -203,9 +205,12 @@ def names(project, script, studio):
         parts = {"พูด": line.get("say", ""), "จอ": line.get("caption", ""),
                  "ภาพ": svg_texts(project, line.get("scene", {}))}
         seen = set()
-        for name in studio.get("names", []):
+        listed = [x for x in studio.get("names", []) if x]
+        for name in listed:
             for where, text in parts.items():
-                for bad in near_misses(text, name):
+                protected = [sp for other in listed if other != name and len(other) >= 5
+                             for sp in exact_spans(text, other)]
+                for bad in near_misses(text, name, protected):
                     if (where, bad, name) in seen:
                         continue
                     seen.add((where, bad, name))

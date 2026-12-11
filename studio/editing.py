@@ -284,8 +284,31 @@ def fix_name_spellings(slug, names):
         if not found:
             return []
         snapshot(project, "แก้ชื่อเฉพาะ")
-        for line, k, text, _ in found:
+        for line, k, text, changes in found:
             line[k] = text
+            if k == "say":
+                follow_cues(line, text, [(c["old"], c["new"]) for c in changes])
         write_json(project / "script.json", script)
         run(PY, "script_txt.py", str(project), "--take", "json")
         return [c for *_, cs in found for c in cs]
+
+
+def follow_cues(line, say, changes):
+    """Cues quote words of the say line (accentCue, scene cues, pill cues). After a name in the
+    say was respelled, a cue that quoted the old spelling would point at nothing: respell it too,
+    whenever the respelled cue is a phrase of the new say."""
+    def walk(o):
+        items = o.items() if isinstance(o, dict) else enumerate(o) if isinstance(o, list) else ()
+        for k, v in list(items):
+            if isinstance(v, str):
+                if isinstance(k, str) and (k == "cue" or k.endswith("Cue")) and v:
+                    # even a cue still found in the say may stop short of the respelled name
+                    # ("บอน โจวี" inside "บอน โจวี่"); it takes the new spelling when that is said
+                    fixed = v
+                    for old, new in changes:
+                        fixed = fixed.replace(old, new)
+                    if fixed in say:
+                        o[k] = fixed
+            elif k not in ("say", "caption"):
+                walk(v)
+    walk(line)
